@@ -377,7 +377,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <button id="multiPlayer">MULTIPLAYER</button>
         <button id="optionsBtn">OPÇÕES</button>
         <button id="exitBtn">SAIR</button>
-        <p style="font-size:8px;color:#888">v1.0.2</p>
+        <p style="font-size:8px;color:#888">v1.0.3</p>
     </div>
     <div class="menu" id="matchMenu" style="display:none">
         <h1>PARTIDA</h1>
@@ -797,11 +797,6 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         }
 
         // Menu e modos de jogo
-        singlePlayerBtn.addEventListener("click", () => {
-            gameMode = "single";
-            startGame();
-            // Verifica se é mobile para mostrar as setas
-        });
 
 
         function startGame() {
@@ -914,9 +909,6 @@ document.getElementById('controlBtn').addEventListener('click',()=>{controleArra
 document.getElementById('exitBtn').addEventListener('click',()=>{
   if(window.navigator&&navigator.app&&navigator.app.exitApp)navigator.app.exitApp();
   else{window.close();setTimeout(()=>alert('Feche a aba ou o aplicativo para sair.'),300);}
-});
-document.getElementById('singlePlayer').addEventListener('click',()=>{
-  document.getElementById('touchControls').style.display=controleArrastar?'none':'flex';
 });
 [['btnUp',true],['btnDown',false]].forEach(([id,isUp])=>{
   const btnSeta=document.getElementById(id);
@@ -1163,11 +1155,10 @@ function marcarSelecao(){
 marcarSelecao();
 document.querySelectorAll('.diffBtn').forEach(b=>b.addEventListener('click',()=>{cpuDiff=Number(b.dataset.diff);try{localStorage.setItem('raket_dificuldade',cpuDiff);}catch(e){}marcarSelecao();}));
 document.querySelectorAll('.pointsBtn').forEach(b=>b.addEventListener('click',()=>{pointsToWin=Number(b.dataset.points);try{localStorage.setItem('raket_pontos',pointsToWin);}catch(e){}marcarSelecao();}));
-document.getElementById('singlePlayer').addEventListener('click',e=>{
-  e.stopImmediatePropagation();
+document.getElementById('singlePlayer').addEventListener('click',()=>{
   document.getElementById('menu').style.display='none';
   document.getElementById('matchMenu').style.display='flex';
-},true);
+});
 document.getElementById('backMatchBtn').addEventListener('click',()=>{
   document.getElementById('matchMenu').style.display='none';
   document.getElementById('menu').style.display='flex';
