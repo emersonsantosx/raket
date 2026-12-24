@@ -377,7 +377,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <button id="multiPlayer">MULTIPLAYER</button>
         <button id="optionsBtn">OPÇÕES</button>
         <button id="exitBtn">SAIR</button>
-        <p style="font-size:8px;color:#888">v1.0.3</p>
+        <p style="font-size:8px;color:#888">v1.0.4</p>
     </div>
     <div class="menu" id="matchMenu" style="display:none">
         <h1>PARTIDA</h1>
@@ -441,7 +441,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <p style="font-size:7px;line-height:2;color:#888;max-width:88vw;text-align:center">É NECESSÁRIO ESTAR ONLINE PARA CRIAR OU ENTRAR EM UMA SALA.</p>
     </div>
     <div id="toast" style="display:none;position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:#fff;color:#000;font-size:9px;padding:12px 16px;z-index:400;white-space:nowrap"></div>
-    <div id="nomesOnline" style="display:none;width:90vw;max-width:700px;justify-content:space-between;font-size:8px;margin-bottom:8px"><span id="meuNome">JOGADOR 1</span><span id="pontosOnline"></span><span id="nomeOponente">OPONENTE</span></div>
+    <div id="nomesOnline" style="display:none;position:relative;width:90vw;max-width:700px;justify-content:space-between;font-size:8px;margin-bottom:8px"><span id="meuNome">JOGADOR 1</span><span id="pontosOnline" style="position:absolute;left:50%;transform:translateX(-50%)"></span><span id="nomeOponente">OPONENTE</span></div>
     <div class="scoreboard" id="scoreboard">
         <span id="playerScore">0</span> - <span id="opponentScore">0</span>
     </div>
@@ -725,7 +725,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
             ) {
                 calculateBounce(playerY, paddleHeight, 1);
                 if(window.blip)blip(459,0.016);if(window.buzz)buzz(12);
-                nextBallX = faceEsquerda;
+                nextBallX = faceEsquerda; bolaAntX = nextBallX;
             }
 
             if (
@@ -736,7 +736,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
             ) {
                 calculateBounce(opponentY, paddleHeight, -1);
                 if(window.blip)blip(459,0.016);
-                nextBallX = faceDireita - ballSize;
+                nextBallX = faceDireita - ballSize; bolaAntX = nextBallX;
             }
 
             if (nextBallX <= 0) { 
@@ -973,7 +973,7 @@ function ligarConn(conn,role){
     document.getElementById('meuNome').textContent=net.meuNome;
     document.getElementById('nomeOponente').textContent=net.nomeOponente;
     document.getElementById('nomesOnline').style.display='flex';
-    document.getElementById('pontosOnline').textContent='ATÉ '+pointsToWin;
+    document.getElementById('pontosOnline').textContent=String(pointsToWin);
     try{conn.send({type:'hello',name:net.meuNome});}catch(e){}
     mostrar(null);
     gameMode='online-'+role;
@@ -992,9 +992,9 @@ function ligarConn(conn,role){
     if(d.type==='revancheStart'){comecarRevancheOnline();return;}
     if(role==='host'&&d.type==='paddle'){net.guestY=d.y;}
     if(role==='guest'&&d.type==='state'){
-      net.buffer.push({t:performance.now(),bx:1-d.bx,by:d.by,py:d.py});
+      net.buffer.push({t:performance.now(),bx:1-d.bx-ballSizeCache/gameWidth,by:d.by,py:d.py});
       while(net.buffer.length>30)net.buffer.shift();
-      playerScore=d.gs;opponentScore=d.hs;if(d.pts){pointsToWin=d.pts;document.getElementById('pontosOnline').textContent='ATÉ '+pointsToWin;}updateScore();
+      playerScore=d.gs;opponentScore=d.hs;if(d.pts){pointsToWin=d.pts;document.getElementById('pontosOnline').textContent=String(pointsToWin);}updateScore();
       ball.style.display=d.active?'block':'none';
     }
   });
