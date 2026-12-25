@@ -377,7 +377,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <button id="multiPlayer">MULTIPLAYER</button>
         <button id="optionsBtn">OPÇÕES</button>
         <button id="exitBtn">SAIR</button>
-        <p style="font-size:8px;color:#888">v1.1.0</p>
+        <p style="font-size:8px;color:#888">v1.2.0</p>
     </div>
     <div class="menu" id="matchMenu" style="display:none">
         <h1>PARTIDA</h1>
@@ -636,16 +636,13 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
                 acumulador -= PASSO;
             }
             if (gameMode === 'online-guest' && net.buffer.length) {
-                const alvo = performance.now() - 70;
                 const b = net.buffer;
-                while (b.length > 2 && b[1].t <= alvo) b.shift();
-                let bx, by, py;
-                if (b.length >= 2 && b[1].t > b[0].t) {
-                    const f = Math.max(0, Math.min(1, (alvo - b[0].t) / (b[1].t - b[0].t)));
-                    bx = b[0].bx + (b[1].bx - b[0].bx) * f;
-                    by = b[0].by + (b[1].by - b[0].by) * f;
-                    py = b[0].py + (b[1].py - b[0].py) * f;
-                } else { bx = b[0].bx; by = b[0].by; py = b[0].py; }
+                const ultimo = b[b.length - 1];
+                const idade = Math.min(0.12, (performance.now() - ultimo.t) / 1000);
+                let bx = ultimo.bx + ultimo.vx * idade;
+                let by = ultimo.by + ultimo.vy * idade;
+                by = Math.max(0, Math.min(1 - ballSizeCache / gameHeight, by));
+                let py = ultimo.py;
                 ballX = bx * gameWidth; ballY = by * gameHeight; opponentY = py * gameHeight - paddleHeightCache / 2;
                 bolaAntX = ballX; bolaAntY = ballY; cpuAntY = opponentY;
                 desenhar(1);
@@ -669,7 +666,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
             // Controle do Oponente
             if (gameMode === "online-host") {
-                opponentY += ((net.guestY * gameHeight - paddleHeight / 2) - opponentY) * Math.min(1, dt * 30);
+                net.guestYProj=(net.guestYProj===undefined?net.guestY:net.guestYProj+(net.guestVy||0)*dt);net.guestYProj+=(net.guestY-net.guestYProj)*Math.min(1,dt*40);opponentY=net.guestYProj*gameHeight-paddleHeight/2;
             } else if (gameMode === "single") {
                 const dif = (typeof cpuDiff!=='undefined'?cpuDiff:2)-1;
                 const opponentSpeed = [156,240,336][dif]; // px por segundo
@@ -993,9 +990,9 @@ function ligarConn(conn,role){
       return;
     }
     if(d.type==='revancheStart'){comecarRevancheOnline();return;}
-    if(role==='host'&&d.type==='paddle'){net.guestY=d.y;}
+    if(role==='host'&&d.type==='paddle'){net.guestY=d.y;net.guestVy=d.vy||0;}
     if(role==='guest'&&d.type==='state'){
-      net.buffer.push({t:performance.now(),bx:1-d.bx-ballSizeCache/gameWidth,by:d.by,py:d.py});
+      net.buffer.push({t:performance.now(),bx:1-d.bx-ballSizeCache/gameWidth,by:d.by,vx:-(d.vx||0),vy:d.vy||0,py:d.py});
       while(net.buffer.length>30)net.buffer.shift();
       playerScore=d.gs;opponentScore=d.hs;if(d.pts){pointsToWin=d.pts;document.getElementById('pontosOnline').textContent=String(pointsToWin);}updateScore();
       ball.style.display=d.active?'block':'none';
@@ -1125,9 +1122,10 @@ document.getElementById('confirmJoinBtn').addEventListener('click',()=>{
 setInterval(()=>{
   if(!net.connected||!net.conn)return;
   if(net.role==='host'){
-    net.conn.send({type:'state',bx:ballX/gameWidth,by:ballY/gameHeight,py:(playerY+paddleHeightCache/2)/gameHeight,hs:playerScore,gs:opponentScore,active:ballActive,pts:pointsToWin});
+    net.conn.send({type:'state',bx:ballX/gameWidth,by:ballY/gameHeight,vx:ballSpeedX/gameWidth,vy:ballSpeedY/gameHeight,py:(playerY+paddleHeightCache/2)/gameHeight,hs:playerScore,gs:opponentScore,active:ballActive,pts:pointsToWin});
   }else{
-    net.conn.send({type:'paddle',y:(playerY+paddleHeightCache/2)/gameHeight});
+    const agoraP=performance.now();const vyP=net.ultimoEnvioP?((playerY-net.ultimoYP)/gameHeight)/((agoraP-net.ultimoEnvioP)/1000):0;net.ultimoYP=playerY;net.ultimoEnvioP=agoraP;
+    net.conn.send({type:'paddle',y:(playerY+paddleHeightCache/2)/gameHeight,vy:vyP});
   }
 },1000/60);
 </script><script>
