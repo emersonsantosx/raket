@@ -377,7 +377,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <button id="multiPlayer">MULTIPLAYER</button>
         <button id="optionsBtn">OPÇÕES</button>
         <button id="exitBtn">SAIR</button>
-        <p style="font-size:8px;color:#888">v1.0.4</p>
+        <p style="font-size:8px;color:#888">v1.1.0</p>
     </div>
     <div class="menu" id="matchMenu" style="display:none">
         <h1>PARTIDA</h1>
@@ -655,6 +655,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
             requestAnimationFrame(update);
         }
         function passoFisica(dt) {
+            if(net.pausadoMin)return;
 
             const paddleHeight = paddleHeightCache;
             const paddleSpeed = 600; // px por segundo
@@ -982,6 +983,8 @@ function ligarConn(conn,role){
   });
   conn.on('data',d=>{
     if(d.type==='hello'&&d.name){net.nomeOponente=String(d.name).slice(0,16);document.getElementById('nomeOponente').textContent=net.nomeOponente;}
+    if(d.type==='pausaMin'){net.pausadoMin=true;mostrarToast('OPONENTE MINIMIZOU. PARTIDA PAUSADA.');return;}
+    if(d.type==='voltaMin'){net.pausadoMin=false;mostrarToast('OPONENTE VOLTOU.');return;}
     if(d.type==='sair'){mostrarToast('OPONENTE SAIU DA PARTIDA.');backToMenu();return;}
     if(d.type==='revanche'){
       net.revancheOutro=true;
@@ -1211,6 +1214,14 @@ function verificarFim(){
 }
 const _updateScore=updateScore;
 updateScore=function(){_updateScore();verificarFim();};
-</script><script src="cordova.js"></script>
+</script><script>
+document.addEventListener('visibilitychange',()=>{
+  if(!gameMode||gameMode.indexOf('online')!==0)return;
+  if(document.hidden){try{if(net.conn)net.conn.send({type:'pausaMin'});}catch(e){}return;}
+  if(net.peer&&net.peer.disconnected&&!net.peer.destroyed){try{net.peer.reconnect();}catch(e){}}
+  try{if(net.conn)net.conn.send({type:'voltaMin'});}catch(e){}
+});
+</script>
+<script src="cordova.js"></script>
 </body>
 </html>
