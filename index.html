@@ -489,7 +489,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
         let playerY = 41, opponentY = 41;
         let ballX = 50, ballY = 50;
-        let bolaAntX = 50, bolaAntY = 50, cpuAntY = 41;
+        let bolaAntX = 50, bolaAntY = 50, cpuAntY = 41, playerAntY = 41;
+        let bolaVisivel = true, fimMostrado = false;
+        let saqueRestante = 0, partidaEpoca = 1, pontoSeq = 0;
         let cpuVel = 0, cpuErro = 0, cpuAlvo = 0, cpuRelogio = 0;
         let ballSpeedX = 0, ballSpeedY = 0;
         let playerScore = 0, opponentScore = 0;
@@ -523,11 +525,17 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
         updateSizes();
 
+        function atualizarControlesToque() {
+            const mostrar = !!gameMode && !fimMostrado && typeof controleArrastar !== 'undefined' && !controleArrastar;
+            document.getElementById('touchControls').style.display = mostrar ? 'flex' : 'none';
+        }
         function resetAll() {
+            saqueRestante = 0; bolaVisivel = true;
             resetBall();
             hitCount = 0;
             playerY = gameHeight / 2 - paddleHeightCache / 2;
             opponentY = gameHeight / 2 - paddleHeightCache / 2;
+            playerAntY = playerY; cpuAntY = opponentY;
         }
 
         function resetBall() {
@@ -540,43 +548,52 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
             hitCount = 0;
             cpuVel = 0; cpuRelogio = 0; cpuAlvo = gameHeight / 2;
             cpuErro = (Math.random() * 2 - 1) * [46,30,16][(typeof cpuDiff!=='undefined'?cpuDiff:2)-1];
-            ball.style.display = "block";
+            bolaVisivel = true; saqueRestante = 0;
             ballActive = true;
             sincronizarDesenho();
         }
 
         function resetGame() {
+            saqueRestante = 0; fimMostrado = false;
+            playerUp = false; playerDown = false; opponentUp = false; opponentDown = false;
             playerScore = 0;
             opponentScore = 0;
             updateScore();
             resetAll();
             isPaused = false;
             pauseOverlay.style.display = "none";
-            pauseBtn.style.display = "block";
+            pauseBtn.style.display = (gameMode && gameMode.indexOf('online') === 0) ? "none" : "block";
             pauseBtn.textContent = "PAUSAR";
+            atualizarControlesToque();
             iniciarLoop();
         }
 
         function backToMenu() {
             if (gameMode && gameMode.indexOf('online') === 0 && typeof destroyNet === 'function') {
-                try { if (net.conn && net.connected) net.conn.send({type:'sair'}); } catch(e) {}
+                try { if (net.conn && net.connected) net.conn.send({type:'sair', protocol:2, epoch:partidaEpoca}); } catch(e) {}
                 destroyNet();
             }
+            if (typeof liberarTelaAcesa === 'function') liberarTelaAcesa();
             document.getElementById('nomesOnline').style.display='none';
             gameMode = null;
             isPaused = false;
+            fimMostrado = false;
+            saqueRestante = 0;
             playerScore = 0;
             opponentScore = 0;
-            ballActive = true;
+            ballActive = false;
+            ballSpeedX = 0; ballSpeedY = 0;
             hitCount = 0;
             lastPointWinner = null;
             playerUp = false;
             playerDown = false;
             opponentUp = false;
             opponentDown = false;
-            
+            loopAtivo = false; ultimoFrame = 0; acumulador = 0;
+            ['matchMenu','optionsMenu','onlineMenu','hostMenu','joinMenu','escolhaControle','endMenu'].forEach(id => {
+                const el = document.getElementById(id); if (el) el.style.display = 'none';
+            });
             menu.style.display = "flex";
-            document.getElementById('endMenu').style.display='none';
             document.getElementById('touchControls').style.display = 'none';
             scoreboard.style.display = "none";
             gameContainer.style.display = "none";
@@ -608,14 +625,14 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
             ctx.fillStyle = '#fff';
             ctx.fillRect(gameWidth * 0.02, playerY, paddleWidthCache, paddleHeightCache);
             ctx.fillRect(gameWidth * 0.98 - paddleWidthCache, cy, paddleWidthCache, paddleHeightCache);
-            if (ball.style.visibility !== 'hidden') {
+            if (bolaVisivel) {
                 ctx.beginPath();
                 ctx.arc(bx + ballSizeCache / 2, by + ballSizeCache / 2, ballSizeCache / 2, 0, Math.PI * 2);
                 ctx.fill();
             }
         }
         function sincronizarDesenho() {
-            bolaAntX = ballX; bolaAntY = ballY; cpuAntY = opponentY;
+            bolaAntX = ballX; bolaAntY = ballY; cpuAntY = opponentY; playerAntY = playerY;
             desenhar(1);
         }
         function iniciarLoop() {
@@ -624,6 +641,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
             requestAnimationFrame(update);
         }
         function update(agora) {
+            if (!gameMode) { ultimoFrame = 0; acumulador = 0; loopAtivo = false; return; }
             if (isPaused) { ultimoFrame = 0; acumulador = 0; loopAtivo = false; return; }
             if (!agora) agora = performance.now();
             let dt = ultimoFrame ? (agora - ultimoFrame) / 1000 : PASSO;
@@ -631,7 +649,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
             if (dt > 0.1) dt = 0.1;
             acumulador += dt;
             while (acumulador >= PASSO) {
-                bolaAntX = ballX; bolaAntY = ballY; cpuAntY = opponentY;
+                bolaAntX = ballX; bolaAntY = ballY; cpuAntY = opponentY; playerAntY = playerY;
                 passoFisica(PASSO);
                 acumulador -= PASSO;
             }
@@ -690,6 +708,11 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
             }
 
 
+            if (!ballActive && saqueRestante > 0 && !fimMostrado && gameMode !== 'online-guest') {
+                saqueRestante -= dt;
+                if (saqueRestante <= 0) { bolaVisivel = true; resetBall(); }
+                else bolaVisivel = Math.floor((0.84 - saqueRestante) / 0.14) % 2 === 0;
+            }
             if (ballActive && gameMode !== 'online-guest') moveBall(dt);
         }
 
@@ -761,21 +784,15 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
         function pauseAndResetBall() {
             ballActive = false;
+            pontoSeq++;
             playerY = gameHeight / 2 - paddleHeightCache / 2;
             opponentY = gameHeight / 2 - paddleHeightCache / 2;
+            playerAntY = playerY; cpuAntY = opponentY;
             ballX = gameWidth / 2 - ballSizeCache / 2;
             ballY = gameHeight / 2 - ballSizeCache / 2;
-            desenhar();
-            ball.style.display = "block";
-            let piscadas = 0;
-            const pisca = setInterval(() => {
-                ball.style.visibility = ball.style.visibility === "hidden" ? "visible" : "hidden";
-                if (++piscadas >= 6) {
-                    clearInterval(pisca);
-                    ball.style.visibility = "visible";
-                    resetBall();
-                }
-            }, 140);
+            bolaVisivel = true;
+            saqueRestante = fimMostrado ? 0 : 0.84;
+            sincronizarDesenho();
         }
 
         function calculateBounce(paddleY, paddleHeight, direction) {
@@ -802,7 +819,10 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
             scoreboard.style.display = "block";
             gameContainer.style.display = "block";
             pauseBtn.style.display = (gameMode&&gameMode.indexOf('online')===0) ? "none" : "block";
+            fimMostrado = false; saqueRestante = 0;
+            playerScore = 0; opponentScore = 0; updateScore();
             resetAll();
+            atualizarControlesToque();
             iniciarLoop();
         }
 
@@ -1199,8 +1219,11 @@ document.getElementById('endMenuBtn').addEventListener('click',()=>{
   backToMenu();
 });
 function verificarFim(){
+  if(fimMostrado)return;
   if(playerScore>=pointsToWin||opponentScore>=pointsToWin){
     if(Math.abs(playerScore-opponentScore)<2)return;
+    fimMostrado=true;saqueRestante=0;bolaVisivel=true;
+    playerUp=false;playerDown=false;
     ballActive=false;isPaused=true;
     document.getElementById('endTitle').textContent=playerScore>opponentScore?'VOCÊ VENCEU':'VOCÊ PERDEU';
     document.getElementById('endScore').textContent=playerScore+' - '+opponentScore;
@@ -1212,6 +1235,24 @@ function verificarFim(){
 }
 const _updateScore=updateScore;
 updateScore=function(){_updateScore();verificarFim();};
+</script><script>
+function telaVisivel(id){const el=document.getElementById(id);return el&&el.style.display&&el.style.display!=='none';}
+function voltarSistema(){
+  if(telaVisivel('escolhaControle')||telaVisivel('menu')){
+    if(window.navigator&&navigator.app&&navigator.app.exitApp)navigator.app.exitApp();else window.close();
+    return;
+  }
+  if(telaVisivel('endMenu')){document.getElementById('endMenu').style.display='none';backToMenu();return;}
+  if(document.getElementById('pauseOverlay').style.display==='flex'){
+    isPaused=false;document.getElementById('pauseOverlay').style.display='none';iniciarLoop();return;
+  }
+  if(gameMode&&gameMode.indexOf('online')===0){backToMenu();return;}
+  if(gameMode==='single'){isPaused=true;playerUp=false;playerDown=false;document.getElementById('pauseOverlay').style.display='flex';return;}
+  if(telaVisivel('hostMenu')||telaVisivel('joinMenu')){destroyNet();mostrar('onlineMenu');return;}
+  if(telaVisivel('onlineMenu')||telaVisivel('optionsMenu')||telaVisivel('matchMenu')){mostrar('menu');return;}
+  mostrar('menu');
+}
+document.addEventListener('backbutton',voltarSistema);
 </script><script>
 document.addEventListener('visibilitychange',()=>{
   if(!gameMode||gameMode.indexOf('online')!==0)return;

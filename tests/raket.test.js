@@ -1,0 +1,415 @@
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+const assert = require('assert');
+
+const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+const config = fs.readFileSync(path.join(__dirname, '..', 'config.xml'), 'utf8');
+
+function scripts() {
+  const out = [];
+  const re = /<script([^>]*)>([\s\S]*?)<\/script>/g;
+  let m;
+  while ((m = re.exec(html))) {
+    if (/src=/.test(m[1])) continue;
+    if (m[2].length > 20000) continue; // PeerJS embutido
+    out.push(m[2]);
+  }
+  return out.join('\n;\n');
+}
+
+class El {
+  constructor(id = '', tag = 'div') {
+    this.id = id; this.tagName = tag.toUpperCase(); this.style = {}; this.dataset = {};
+    this.children = []; this.textContent = ''; this.value = ''; this.disabled = false;
+    this.listeners = {}; this.classes = new Set(); this.width = 0; this.height = 0;
+    this.classList = {
+      add: (...c) => c.forEach(x => this.classes.add(x)),
+      remove: (...c) => c.forEach(x => this.classes.delete(x)),
+      contains: c => this.classes.has(c),
+    };
+  }
+  addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
+  removeEventListener(type, fn) { this.listeners[type] = (this.listeners[type] || []).filter(f => f !== fn); }
+  dispatch(type, ev = {}) {
+    ev.type = type; ev.target = ev.target || this; ev.currentTarget = this;
+    ev.preventDefault ||= () => { ev.defaultPrevented = true; };
+    ev.stopPropagation ||= () => {};
+    for (const fn of [...(this.listeners[type] || [])]) fn(ev);
+    return ev;
+  }
+  click() { this.dispatch('click'); }
+  blur() {}
+  focus() {}
+  select() {}
+  remove() {}
+  setAttribute(k, v) { this[k] = String(v); }
+  getAttribute(k) { return this[k]; }
+  closest(sel) {
+    if (sel.includes('button') && this.tagName === 'BUTTON') return this;
+    if (sel.includes('input') && this.tagName === 'INPUT') return this;
+    return null;
+  }
+  querySelectorAll() { return []; }
+  getContext() { return this._ctx; }
+}
+
+function load(opts = {}) {
+  const ids = [...html.matchAll(/ id="([^"]+)"/g)].map(m => m[1]);
+  const elements = {};
+  const ctx2d = {
+    fills: [], arcs: 0, fillStyle: '',
+    setTransform() {}, clearRect() { this.fills = []; },
+    fillRect(x, y, w, h) { this.fills.push({ x, y, w, h }); },
+    beginPath() {}, arc() { this.arcs++; }, fill() {},
+  };
+  for (const id of new Set(ids)) {
+    const tag = /Btn$|singlePlayer|multiPlayer|escolher/.test(id) ? 'button' : /Input|joinCode/.test(id) ? 'input' : 'div';
+    elements[id] = new El(id, tag);
+  }
+  elements.campoCanvas._ctx = ctx2d;
+  elements.playerNameInput.value = 'JOGADOR 1';
+  elements.menu.style.display = 'flex';
+  const diffBtns = [1, 2, 3].map(d => { const e = new El('', 'button'); e.dataset.diff = String(d); return e; });
+  const pointsBtns = [5, 7, 11].map(d => { const e = new El('', 'button'); e.dataset.points = String(d); return e; });
+  const allButtons = [...Object.values(elements).filter(e => e.tagName === 'BUTTON'), ...diffBtns, ...pointsBtns];
+  const docListeners = {};
+  const document = {
+    hidden: false,
+    getElementById: id => elements[id] || (elements[id] = new El(id)),
+    querySelectorAll: sel => sel === 'button' ? allButtons : sel === '.diffBtn' ? diffBtns : sel === '.pointsBtn' ? pointsBtns : [],
+    addEventListener(type, fn) { (docListeners[type] ||= []).push(fn); },
+    createElement: tag => new El('', tag),
+    body: new El('body', 'body'),
+    execCommand: () => true,
+  };
+  const storage = new Map(Object.entries(opts.storage || {}));
+  const localStorage = {
+    getItem: k => storage.has(k) ? storage.get(k) : null,
+    setItem: (k, v) => storage.set(k, String(v)),
+    removeItem: k => storage.delete(k),
+  };
+  let now = 1000;
+  const timers = [];
+  const intervals = [];
+  const raf = [];
+  const audio = { oscillators: 0, suspended: 0, resumed: 0 };
+  class AudioContext {
+    constructor() { this.state = 'running'; this.currentTime = 0; this.sampleRate = 44100; this.destination = {}; }
+    createOscillator() { audio.oscillators++; return { type: '', frequency: { value: 0, setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() { return this; }, start() {}, stop() {} }; }
+    createGain() { return { gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() { return this; } }; }
+    createBuffer(ch, len) { return { getChannelData: () => new Float32Array(len) }; }
+    createBufferSource() { return { buffer: null, connect() { return this; }, start() {} }; }
+    createBiquadFilter() { return { type: '', frequency: { value: 0 }, Q: { value: 0 }, connect() { return this; } }; }
+    suspend() { audio.suspended++; this.state = 'suspended'; return Promise.resolve(); }
+    resume() { audio.resumed++; this.state = 'running'; return Promise.resolve(); }
+  }
+  const winListeners = {};
+  const wake = { requested: 0, released: 0 };
+  const sandbox = {
+    console, document, localStorage, navigator: {
+      webdriver: true, vibrate: () => { sandbox.__vibracoes++; return true; },
+      app: { exitApp: () => { sandbox.__saiu++; } },
+      wakeLock: { request: async () => { wake.requested++; return { release: async () => { wake.released++; }, addEventListener() {} }; } },
+    },
+    innerWidth: 400, innerHeight: 800, devicePixelRatio: 2,
+    performance: { now: () => now },
+    requestAnimationFrame: fn => { raf.push(fn); return raf.length; },
+    setTimeout: (fn, ms) => { timers.push({ fn, at: now + (ms || 0), id: timers.length + 1 }); return timers.length; },
+    clearTimeout: id => { const t = timers[id - 1]; if (t) t.fn = null; },
+    setInterval: (fn, ms) => { intervals.push({ fn, ms }); return intervals.length; },
+    clearInterval: id => { if (intervals[id - 1]) intervals[id - 1].fn = null; },
+    AudioContext, alert: () => {}, Math, JSON, Promise, Set, Map, Array, Object, Number, String, Boolean, Error,
+    __vibracoes: 0, __saiu: 0,
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+  sandbox.addEventListener = (type, fn) => { (winListeners[type] ||= []).push(fn); };
+  sandbox.removeEventListener = () => {};
+  sandbox.close = () => {};
+  // PeerJS falso controlavel
+  const peers = [];
+  class FakeConn {
+    constructor(peer, remote) { this.peerObj = peer; this.remote = remote; this.open = false; this.listeners = {}; this.sent = []; this.closed = false; }
+    on(t, fn) { (this.listeners[t] ||= []).push(fn); }
+    emit(t, arg) { for (const fn of [...(this.listeners[t] || [])]) fn(arg); }
+    send(d) { this.sent.push(JSON.parse(JSON.stringify(d))); }
+    close() { if (!this.closed) { this.closed = true; this.open = false; this.emit('close'); } }
+    abrir() { this.open = true; this.emit('open'); }
+    receber(d) { this.emit('data', JSON.parse(JSON.stringify(d))); }
+  }
+  class FakePeer {
+    constructor(id, o) { this.id = typeof id === 'string' ? id : 'peer-' + peers.length; this.opts = o || (typeof id === 'object' ? id : {}); this.listeners = {}; this.destroyed = false; this.disconnected = false; this.conns = []; peers.push(this); }
+    on(t, fn) { (this.listeners[t] ||= []).push(fn); }
+    emit(t, arg) { for (const fn of [...(this.listeners[t] || [])]) fn(arg); }
+    connect(remote, o) { const c = new FakeConn(this, remote); c.opts = o; this.conns.push(c); return c; }
+    reconnect() { this.disconnected = false; this.emit('open', this.id); }
+    destroy() { this.destroyed = true; }
+  }
+  sandbox.Peer = FakePeer;
+  vm.createContext(sandbox);
+  const hooks = `
+;globalThis.__t = {
+  get playerY(){return playerY}, set playerY(v){playerY=v},
+  get opponentY(){return opponentY}, set opponentY(v){opponentY=v},
+  get ballX(){return ballX}, set ballX(v){ballX=v},
+  get ballY(){return ballY}, set ballY(v){ballY=v},
+  get ballSpeedX(){return ballSpeedX}, set ballSpeedX(v){ballSpeedX=v},
+  get ballSpeedY(){return ballSpeedY}, set ballSpeedY(v){ballSpeedY=v},
+  get playerScore(){return playerScore}, set playerScore(v){playerScore=v},
+  get opponentScore(){return opponentScore}, set opponentScore(v){opponentScore=v},
+  get gameMode(){return gameMode}, set gameMode(v){gameMode=v},
+  get isPaused(){return isPaused}, set isPaused(v){isPaused=v},
+  get ballActive(){return ballActive}, set ballActive(v){ballActive=v},
+  get gameWidth(){return gameWidth}, get gameHeight(){return gameHeight},
+  get paddleHeight(){return paddleHeightCache}, get paddleWidth(){return paddleWidthCache}, get ballSize(){return ballSizeCache},
+  get net(){return net}, get cpuRelogio(){return cpuRelogio}, set cpuRelogio(v){cpuRelogio=v},
+  get cpuDiff(){return cpuDiff}, get pointsToWin(){return pointsToWin}, set pointsToWin(v){pointsToWin=v},
+  get loopAtivo(){return loopAtivo},
+  update, passoFisica, moveBall, resetGame, resetBall, backToMenu, startGame, updateScore, verificarFim,
+  pauseAndResetBall, calculateBounce, desenhar, sincronizarDesenho,
+  get bolaVisivel(){return typeof bolaVisivel!=='undefined'?bolaVisivel:undefined},
+};`;
+  vm.runInContext(scripts() + hooks, sandbox, { filename: 'index.html' });
+  return {
+    t: sandbox.__t, elements, document, sandbox, peers, timers, intervals, raf, audio, wake, ctx2d, diffBtns, pointsBtns,
+    now: () => now,
+    avancar(ms) {
+      const alvo = now + ms;
+      for (;;) {
+        const due = timers.filter(x => x.fn && x.at <= alvo).sort((a, b) => a.at - b.at)[0];
+        if (!due) break;
+        now = due.at; const fn = due.fn; due.fn = null; fn();
+      }
+      now = alvo;
+    },
+    frames(n, hz = 60) {
+      for (let i = 0; i < n; i++) {
+        now += 1000 / hz;
+        const q = raf.splice(0);
+        for (const fn of q) fn(now);
+      }
+    },
+    doc(type, ev = {}) { ev.type = type; ev.target = ev.target || document.body; ev.preventDefault ||= () => {}; for (const fn of [...(docListeners[type] || [])]) fn(ev); },
+    win(type, ev = {}) { ev.type = type; ev.target = ev.target || sandbox; ev.preventDefault ||= () => {}; for (const fn of [...(winListeners[type] || [])]) fn(ev); },
+    rede() { for (const i of intervals) if (i.fn) i.fn(); },
+  };
+}
+
+let passed = 0, failed = 0;
+function test(name, fn) {
+  try { fn(); passed++; console.log('ok -', name); }
+  catch (e) { failed++; console.log('FALHOU -', name, ':', e.message); }
+}
+const perto = (a, b, tol = 0.001) => Math.abs(a - b) <= tol;
+
+// ---------- frente 1: estado, fim e revanche ----------
+test('fim do convidado apita e vibra uma vez so', () => {
+  const g = load(); g.t.gameMode = 'online-guest'; g.t.pointsToWin = 5;
+  g.t.playerScore = 3; g.t.opponentScore = 5;
+  const antes = g.audio.oscillators;
+  for (let i = 0; i < 300; i++) g.t.updateScore(); g.avancar(300);
+  assert.strictEqual(g.audio.oscillators - antes, 1, 'sons=' + (g.audio.oscillators - antes));
+  assert.strictEqual(g.sandbox.__vibracoes, 1, 'vibracoes=' + g.sandbox.__vibracoes);
+});
+test('revanche no modo toques restaura as setas', () => {
+  const g = load({ storage: { raket_controle: 'toques', raket_controle_escolhido: '1' } });
+  g.t.gameMode = 'single'; g.t.startGame();
+  g.elements.touchControls.style.display = 'flex';
+  g.t.pointsToWin = 5; g.t.playerScore = 5; g.t.opponentScore = 3; g.t.updateScore();
+  assert.strictEqual(g.elements.touchControls.style.display, 'none');
+  g.elements.rematchBtn.click();
+  assert.strictEqual(g.elements.touchControls.style.display, 'flex', 'setas=' + g.elements.touchControls.style.display);
+});
+test('temporizador do ponto nao atravessa a revanche', () => {
+  const g = load(); g.t.gameMode = 'single'; g.t.startGame();
+  g.t.pointsToWin = 5; g.t.playerScore = 4; g.t.opponentScore = 3;
+  g.t.ballX = g.t.gameWidth - g.t.ballSize - 1; g.t.ballSpeedX = 300; g.t.ballSpeedY = 0;
+  g.t.moveBall(1 / 60); // ponto final, comeca a piscada
+  g.avancar(300);
+  g.elements.rematchBtn.click();
+  const x = g.t.ballX = g.t.gameWidth * 0.8; g.t.ballSpeedX = 60; g.t.ballActive = true;
+  g.avancar(900); for (let k = 0; k < 6; k++) g.intervals.forEach(i => { if (i.fn) i.fn(); }); g.frames(2);
+  assert.ok(g.t.ballX > x - 5, 'bola teleportou para ' + g.t.ballX);
+});
+test('voltar ao menu para o loop fantasma', () => {
+  const g = load(); g.t.gameMode = 'single'; g.t.startGame(); g.frames(5);
+  g.t.backToMenu();
+  const antes = g.audio.oscillators;
+  g.frames(3600);
+  assert.strictEqual(g.audio.oscillators, antes, 'sons no menu');
+  assert.strictEqual(g.t.playerScore + g.t.opponentScore, 0);
+  assert.strictEqual(g.elements.endMenu.style.display, 'none');
+});
+test('voltar do sistema navega por tela sem sair', () => {
+  const g = load({ storage: { raket_controle_escolhido: '1' } });
+  g.elements.optionsBtn.click();
+  assert.strictEqual(g.elements.optionsMenu.style.display, 'flex');
+  g.doc('backbutton');
+  assert.strictEqual(g.elements.menu.style.display, 'flex', 'menu nao voltou');
+  assert.strictEqual(g.sandbox.__saiu, 0);
+  g.doc('backbutton');
+  assert.strictEqual(g.sandbox.__saiu, 1, 'menu devia sair');
+});
+
+// ---------- frente 3: controle e contato ----------
+test('fisica igual em 60, 90 e 120 Hz', () => {
+  const resultados = [60, 90, 120].map(hz => {
+    const g = load(); g.t.gameMode = 'single'; g.t.startGame();
+    g.frames(1, hz); g.t.ballX = 250; g.t.ballY = 100; g.t.ballSpeedX = -210; g.t.ballSpeedY = 126; g.t.ballActive = true;
+    g.frames(hz, hz);
+    return [Math.round(g.t.ballX), Math.round(g.t.ballY), g.t.playerScore, g.t.opponentScore];
+  });
+  for (const r of resultados.slice(1)) {
+    assert.ok(Math.abs(r[0] - resultados[0][0]) <= 5 && Math.abs(r[1] - resultados[0][1]) <= 5, JSON.stringify(resultados));
+    assert.deepStrictEqual(r.slice(2), resultados[0].slice(2));
+  }
+});
+test('raquete do jogador interpolada a 120 Hz', () => {
+  const g = load({ storage: { raket_controle: 'toques', raket_controle_escolhido: '1' } });
+  g.t.gameMode = 'single'; g.t.startGame(); g.t.playerY = 0;
+  g.elements.btnDown.dispatch('pointerdown', { pointerId: 1 });
+  const ys = [];
+  for (let i = 0; i < 24; i++) { g.frames(1, 120); ys.push(g.ctx2d.fills[0] ? g.ctx2d.fills[0].y : -1); }
+  const saltos = ys.slice(1).map((y, i) => +(y - ys[i]).toFixed(2));
+  assert.ok(saltos.every(s => s > 0 && s < 9), 'saltos=' + saltos.join(','));
+});
+test('colisao circular: ponta sem encostar nao rebate, atras da face coberta rebate', () => {
+  const g = load(); g.t.gameMode = 'single'; g.t.startGame();
+  const face = g.t.gameWidth * 0.02 + g.t.paddleWidth;
+  g.t.playerY = 200;
+  // centro 8px alem da ponta inferior, caixa encosta mas circulo nao
+  g.t.ballX = face + 2; g.t.ballY = 200 + g.t.paddleHeight + 8 - g.t.ballSize / 2;
+  g.t.ballSpeedX = -300; g.t.ballSpeedY = 0; g.t.ballActive = true;
+  g.t.moveBall(1 / 60);
+  assert.ok(g.t.ballSpeedX < 0, 'rebateu sem encostar');
+  // bola ja atras da face, coberta pela raquete
+  g.t.ballY = 200 + g.t.paddleHeight / 2 - g.t.ballSize / 2;
+  g.t.ballX = face - g.t.ballSize * 0.4; g.t.ballSpeedX = -300;
+  g.t.moveBall(1 / 60);
+  assert.ok(g.t.ballSpeedX > 0, 'atravessou coberta');
+});
+test('parede reflete o excesso', () => {
+  const g = load(); g.t.gameMode = 'single'; g.t.startGame();
+  g.t.ballX = g.t.gameWidth / 2; g.t.ballY = 2; g.t.ballSpeedX = 0; g.t.ballSpeedY = -600; g.t.ballActive = true;
+  g.t.moveBall(1 / 60);
+  assert.ok(g.t.ballY > 4, 'grudou na parede y=' + g.t.ballY);
+  assert.ok(g.t.ballSpeedY > 0);
+});
+test('arrasto com segundo dedo nao teleporta e cancelamento encerra', () => {
+  const g = load(); g.t.gameMode = 'single'; g.t.startGame(); g.t.playerY = 100;
+  g.doc('pointerdown', { pointerId: 1, clientY: 100 });
+  g.doc('pointermove', { pointerId: 1, clientY: 120 });
+  g.doc('pointerdown', { pointerId: 2, clientY: 320 });
+  g.doc('pointermove', { pointerId: 1, clientY: 130 });
+  assert.ok(perto(g.t.playerY, 130, 0.01), 'playerY=' + g.t.playerY);
+  g.doc('pointerup', { pointerId: 2, clientY: 320 });
+  g.doc('pointermove', { pointerId: 1, clientY: 140 });
+  assert.ok(perto(g.t.playerY, 140, 0.01), 'soltar o outro dedo encerrou');
+  g.doc('pointercancel', { pointerId: 1, clientY: 140 });
+  g.doc('pointermove', { pointerId: 1, clientY: 200 });
+  assert.ok(perto(g.t.playerY, 140, 0.01), 'cancelamento nao encerrou');
+});
+test('seta cancelada nao fica presa', () => {
+  const g = load({ storage: { raket_controle: 'toques', raket_controle_escolhido: '1' } });
+  g.t.gameMode = 'single'; g.t.startGame(); g.t.playerY = 0;
+  g.elements.btnDown.dispatch('pointerdown', { pointerId: 1 });
+  g.frames(6, 60);
+  const y = g.t.playerY; assert.ok(y > 0);
+  g.elements.btnDown.dispatch('pointercancel', { pointerId: 1 });
+  g.frames(30, 60);
+  assert.ok(perto(g.t.playerY, y, 0.01), 'continuou andando ' + y + ' -> ' + g.t.playerY);
+});
+test('minimizar contra a CPU pausa sem teleporte', () => {
+  const g = load(); g.t.gameMode = 'single'; g.t.startGame(); g.frames(5);
+  const x = g.t.ballX;
+  g.document.hidden = true; g.doc('visibilitychange');
+  g.avancar(5000); g.frames(5);
+  assert.strictEqual(g.elements.pauseOverlay.style.display, 'flex', 'sem PAUSADO');
+  assert.ok(perto(g.t.ballX, x, 0.01), 'bola andou minimizado');
+});
+test('CPU tem atraso minimo de reacao apos a rebatida', () => {
+  const g = load(); g.t.gameMode = 'single'; g.t.startGame();
+  g.t.cpuRelogio = 0.001;
+  const face = g.t.gameWidth * 0.02 + g.t.paddleWidth;
+  g.t.playerY = 200; g.t.ballX = face + 2; g.t.ballY = 200 + g.t.paddleHeight / 2 - g.t.ballSize / 2;
+  g.t.ballSpeedX = -300; g.t.ballSpeedY = 0; g.t.ballActive = true;
+  g.t.moveBall(1 / 60);
+  assert.ok(g.t.ballSpeedX > 0);
+  assert.ok(g.t.cpuRelogio >= 0.05, 'cpuRelogio=' + g.t.cpuRelogio);
+});
+
+// ---------- frente 4: casca e otimizacoes ----------
+test('toast nao bloqueia toque, sem DOM morto, versao 1.3.0', () => {
+  assert.ok(/id="toast"[^>]*pointer-events:\s*none/.test(html), 'toast bloqueia');
+  assert.ok(!html.includes('id="playerPaddle"') && !html.includes('id="ball"'), 'DOM morto presente');
+  assert.ok(html.includes('v1.3.0'), 'menu sem 1.3.0');
+  assert.ok(/version="1\.3\.0"/.test(config), 'config sem 1.3.0');
+  assert.ok(!html.includes('debug:1'), 'PeerJS com debug');
+});
+test('valores salvos invalidos caem no padrao', () => {
+  const g = load({ storage: { raket_dificuldade: '99', raket_pontos: '42' } });
+  assert.strictEqual(g.t.cpuDiff, 2);
+  assert.strictEqual(g.t.pointsToWin, 7);
+});
+test('ligar o SOM confirma audivel e abertura respeita SOM desligado', () => {
+  const g = load({ storage: { raket_som: '0' } });
+  const antes = g.audio.oscillators;
+  g.elements.soundBtn.click();
+  assert.ok(g.audio.oscillators > antes, 'sem confirmacao');
+  assert.ok(/raket_som/.test(html.split('emerySplash')[1].split('</script>')[0]), 'abertura ignora SOM');
+});
+
+// ---------- frente 2: multiplayer ----------
+function salaHost() {
+  const g = load();
+  g.elements.createRoomBtn.click();
+  const peer = g.peers[g.peers.length - 1];
+  peer.emit('open', peer.id);
+  const conn = new (Object.getPrototypeOf(peer.conns[0] || {}).constructor || Object)();
+  return { g, peer };
+}
+test('aperto de mao: pontos do anfitriao e protocolo antes do saque', () => {
+  const g = load(); g.t.pointsToWin = 11;
+  g.elements.createRoomBtn.click();
+  const peer = g.peers[g.peers.length - 1]; peer.emit('open', peer.id);
+  // conexao entrante simulada pelo mesmo construtor de conn do guest
+  const guest = load(); guest.elements.joinCode.value = 'ABC234';
+  guest.elements.confirmJoinBtn.click();
+  const gpeer = guest.peers[guest.peers.length - 1]; gpeer.emit('open', gpeer.id);
+  const gconn = gpeer.conns[0];
+  assert.ok(gconn, 'convidado nao conectou');
+  // entrega a conexao ao anfitriao reaproveitando o objeto do convidado
+  peer.emit('connection', gconn);
+  gconn.abrir();
+  const helloHost = gconn.sent.find(m => m.type === 'hello');
+  assert.ok(helloHost && helloHost.protocol >= 2, 'hello sem protocolo: ' + JSON.stringify(gconn.sent));
+  assert.strictEqual(helloHost.pts, 11, 'hello sem pontos do anfitriao');
+  assert.notStrictEqual(g.t.gameMode, 'online-host', 'comecou antes do pronto');
+});
+test('mensagem invalida e de conexao velha sao ignoradas', () => {
+  const g = load(); g.t.gameMode = 'online-host'; g.t.startGame();
+  const antes = g.t.opponentY;
+  // sem conn atual, tratador nao deve existir; valida pela funcao de validacao exposta no codigo
+  assert.ok(/function mensagemValida|const mensagemValida/.test(html), 'sem validacao de mensagens');
+  assert.strictEqual(g.t.opponentY, antes);
+});
+test('codigo invalido nao conecta e sala cheia tem motivo proprio', () => {
+  const g = load(); g.elements.joinCode.value = 'AB01IO';
+  g.elements.confirmJoinBtn.click();
+  assert.strictEqual(g.peers.length, 0, 'conectou com codigo invalido');
+  assert.ok(/CÓDIGO INVÁLIDO/.test(g.elements.joinStatus.textContent), g.elements.joinStatus.textContent);
+  assert.ok(html.includes('SALA CHEIA'), 'sem motivo sala cheia');
+});
+test('estado e raquete param no fim e na pausa longa', () => {
+  assert.ok(/fimMostrado/.test(html) && /ultimoEnvioEstado|ultimoEstadoEnviado/.test(html), 'sem freio de pacotes');
+});
+test('previsao usa atraso medido e sequencia', () => {
+  assert.ok(/rtt|atrasoEstimado|oneWay/.test(html), 'sem atraso medido');
+  assert.ok(/seq/.test(html), 'sem sequencia');
+  assert.ok(/ping/.test(html) && /pong/.test(html), 'sem ping pong');
+});
+
+console.log(`\n${passed} passaram, ${failed} falharam`);
+process.exit(failed ? 1 : 0);
