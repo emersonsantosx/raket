@@ -13,7 +13,7 @@ function scripts() {
   let m;
   while ((m = re.exec(html))) {
     if (/src=/.test(m[1])) continue;
-    if (m[2].length > 20000) continue; // PeerJS embutido
+    if (m[2].includes('sourceMappingURL=peerjs')) continue; // PeerJS embutido
     out.push(m[2]);
   }
   return out.join('\n;\n');
@@ -383,7 +383,7 @@ test('aperto de mao: pontos do anfitriao e protocolo antes do saque', () => {
   // entrega a conexao ao anfitriao reaproveitando o objeto do convidado
   peer.emit('connection', gconn);
   gconn.abrir();
-  const helloHost = gconn.sent.find(m => m.type === 'hello');
+  const helloHost = gconn.sent.find(m => m.type === 'hello' && m.pts !== undefined);
   assert.ok(helloHost && helloHost.protocol >= 2, 'hello sem protocolo: ' + JSON.stringify(gconn.sent));
   assert.strictEqual(helloHost.pts, 11, 'hello sem pontos do anfitriao');
   assert.notStrictEqual(g.t.gameMode, 'online-host', 'comecou antes do pronto');

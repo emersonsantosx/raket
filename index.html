@@ -542,7 +542,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
             ballX = gameWidth / 2 - ballSizeCache / 2;
             ballY = gameHeight / 2 - ballSizeCache / 2;
             const initialSpeed = 180; // px por segundo
-            if (lastPointWinner === null) lastPointWinner = "opponent";
+            if (lastPointWinner === null) lastPointWinner = "opponent"; if(typeof registrarEvento==='function')registrarEvento('ponto-guest');
             ballSpeedX = lastPointWinner === "player" ? initialSpeed : -initialSpeed;
             ballSpeedY = (Math.random() < 0.5 ? -1 : 1) * initialSpeed * 0.6;
             hitCount = 0;
@@ -653,14 +653,18 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
                 passoFisica(PASSO);
                 acumulador -= PASSO;
             }
-            if (gameMode === 'online-guest' && net.buffer.length) {
+            if (gameMode === 'online-guest' && typeof net !== 'undefined' && net.buffer.length) {
                 const b = net.buffer;
                 const ultimo = b[b.length - 1];
-                const idade = Math.min(0.12, (performance.now() - ultimo.t) / 1000);
+                const parado = fimMostrado || net.pausaEu || net.pausaOutro || net.pausadoConexao || !ultimo.active;
+                const idade = parado ? 0 : Math.min(0.25, (performance.now() - ultimo.t) / 1000 + (net.atrasoEstimado || 0));
                 let bx = ultimo.bx + ultimo.vx * idade;
                 let by = ultimo.by + ultimo.vy * idade;
-                by = Math.max(0, Math.min(1 - ballSizeCache / gameHeight, by));
-                let py = ultimo.py;
+                const maxBy = 1 - ballSizeCache / gameHeight;
+                if (maxBy > 0) { by = ((by % (2 * maxBy)) + 2 * maxBy) % (2 * maxBy); if (by > maxBy) by = 2 * maxBy - by; }
+                bx = Math.max(0, Math.min(1 - ballSizeCache / gameWidth, bx));
+                let py = ultimo.py + (ultimo.pvy || 0) * idade;
+                py = Math.max(paddleHeightCache / 2 / gameHeight, Math.min(1 - paddleHeightCache / 2 / gameHeight, py));
                 ballX = bx * gameWidth; ballY = by * gameHeight; opponentY = py * gameHeight - paddleHeightCache / 2;
                 bolaAntX = ballX; bolaAntY = ballY; cpuAntY = opponentY;
                 desenhar(1);
@@ -670,7 +674,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
             requestAnimationFrame(update);
         }
         function passoFisica(dt) {
-            if(net.pausadoMin)return;
+            if (typeof partidaPausadaOnline === 'function' && partidaPausadaOnline()) return;
 
             const paddleHeight = paddleHeightCache;
             const paddleSpeed = 600; // px por segundo
@@ -684,7 +688,12 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
             // Controle do Oponente
             if (gameMode === "online-host") {
-                net.guestYProj=(net.guestYProj===undefined?net.guestY:net.guestYProj+(net.guestVy||0)*dt);net.guestYProj+=(net.guestY-net.guestYProj)*Math.min(1,dt*40);opponentY=net.guestYProj*gameHeight-paddleHeight/2;
+                const meia = paddleHeight / 2 / gameHeight;
+                const alvo = Math.max(meia, Math.min(1 - meia, net.guestY + (net.guestVy || 0) * (net.atrasoEstimado || 0)));
+                if (net.guestYProj === undefined) net.guestYProj = alvo;
+                const passoMax = 2.5 * dt;
+                net.guestYProj += Math.max(-passoMax, Math.min(passoMax, alvo - net.guestYProj));
+                opponentY = net.guestYProj * gameHeight - paddleHeight / 2;
             } else if (gameMode === "single") {
                 const dif = (typeof cpuDiff!=='undefined'?cpuDiff:2)-1;
                 const opponentSpeed = [156,240,336][dif]; // px por segundo
@@ -726,11 +735,11 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
             if (nextBallY <= 0) {
                 ballSpeedY *= -1;
                 nextBallY = 0;
-                if(window.blip)blip(226,0.016);
+                if(window.blip)blip(226,0.016); if(typeof registrarEvento==='function')registrarEvento('parede');
             } else if (nextBallY >= gameHeight - ballSize) {
                 ballSpeedY *= -1;
                 nextBallY = gameHeight - ballSize;
-                if(window.blip)blip(226,0.016);
+                if(window.blip)blip(226,0.016); if(typeof registrarEvento==='function')registrarEvento('parede');
             }
 
             const paddleWidth = paddleWidthCache;
@@ -745,7 +754,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
                 nextBallY <= playerY + paddleHeight
             ) {
                 calculateBounce(playerY, paddleHeight, 1);
-                if(window.blip)blip(459,0.016);if(window.buzz)buzz(12);
+                if(window.blip)blip(459,0.016);if(window.buzz)buzz(12); if(typeof registrarEvento==='function')registrarEvento('rebatida-host');
                 nextBallX = faceEsquerda; bolaAntX = nextBallX;
             }
 
@@ -756,14 +765,14 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
                 nextBallY <= opponentY + paddleHeight
             ) {
                 calculateBounce(opponentY, paddleHeight, -1);
-                if(window.blip)blip(459,0.016);
+                if(window.blip)blip(459,0.016); if(typeof registrarEvento==='function')registrarEvento('rebatida-guest');
                 nextBallX = faceDireita - ballSize; bolaAntX = nextBallX;
             }
 
             if (nextBallX <= 0) { 
                 opponentScore++;
                 if(window.blip){blip(490,0.25);}if(window.buzz)buzz(60); 
-                lastPointWinner = "opponent";
+                lastPointWinner = "opponent"; if(typeof registrarEvento==='function')registrarEvento('ponto-guest');
                 updateScore(); 
                 pauseAndResetBall(); 
                 return; 
@@ -771,7 +780,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
             if (nextBallX >= gameWidth - ballSize) { 
                 playerScore++;
                 if(window.blip){blip(490,0.25);}if(window.buzz)buzz([30,40,30]); 
-                lastPointWinner = "player";
+                lastPointWinner = "player"; if(typeof registrarEvento==='function')registrarEvento('ponto-host');
                 updateScore(); 
                 pauseAndResetBall(); 
                 return; 
@@ -954,7 +963,19 @@ document.getElementById('exitBtn').addEventListener('click',()=>{
 //# sourceMappingURL=peerjs.min.js.map
 
 </script><script>
-let net={peer:null,conn:null,code:null,role:null,connected:false,guestY:0.5,buffer:[],geracao:0,revancheEu:false,revancheOutro:false,meuNome:'JOGADOR 1',nomeOponente:'OPONENTE'};
+const PROTOCOLO = 2;
+function novoNet(geracao, meuNome) {
+  return {peer:null,conn:null,code:null,role:null,connected:false,conectando:false,emPartida:false,
+    guestY:0.5,guestVy:0,guestYProj:undefined,buffer:[],geracao:geracao||0,
+    revancheEu:false,revancheOutro:false,meuNome:meuNome||'JOGADOR 1',nomeOponente:'OPONENTE',
+    seq:0,ultimoSeq:0,eventoSeq:0,ultimoEvento:null,ultimoEventoVisto:0,
+    rttMs:0,atrasoEstimado:0,ultimoSinal:0,ultimoPing:0,pingId:0,
+    pausaEu:false,pausaOutro:false,pausadoConexao:false,prontoOutro:false,
+    salaTravada:false,aguardandoReconexao:false,salaCheia:false,tentativasReconexao:0,
+    timerReconexao:null,timerJoin:null,ultimoEnvioEstado:0,ultimoEnvioRaquete:0,
+    ultimoYP:undefined,ultimoEnvioP:0,hostVelY:0,ultimoHostY:undefined,ultimoHostT:0,finaisEnviados:0};
+}
+let net = novoNet(0, 'JOGADOR 1');
 function loadPeerJS(cb){
   if(window.Peer)return cb();
   cb(new Error('MOTOR P2P NÃO CARREGOU'));
@@ -976,56 +997,296 @@ document.getElementById('multiPlayer').addEventListener('click',()=>mostrar('onl
 document.getElementById('backOnlineBtn').addEventListener('click',()=>mostrar('menu'));
 document.getElementById('backHostBtn').addEventListener('click',()=>{destroyNet();mostrar('onlineMenu');});
 document.getElementById('backJoinBtn').addEventListener('click',()=>{destroyNet();mostrar('onlineMenu');});
+
+let telaAcesa = null;
+function manterTelaAcesa(){
+  try{
+    if(navigator.wakeLock && !telaAcesa){
+      navigator.wakeLock.request('screen').then(w=>{telaAcesa=w;}).catch(()=>{});
+    }
+  }catch(e){}
+}
+function liberarTelaAcesa(){
+  try{ if(telaAcesa){ const w=telaAcesa; telaAcesa=null; w.release(); } }catch(e){}
+}
+function partidaPausadaOnline(){
+  return !!(gameMode && gameMode.indexOf('online')===0 && (net.pausaEu || net.pausaOutro || net.pausadoConexao));
+}
+function registrarEvento(tipo){
+  if(gameMode!=='online-host')return;
+  net.eventoSeq++; net.ultimoEvento={seq:net.eventoSeq,tipo};
+}
+function enviar(d){
+  try{
+    if(net.conn && net.conn.open){ net.conn.send(Object.assign({protocol:PROTOCOLO,epoch:partidaEpoca}, d)); return true; }
+  }catch(e){}
+  return false;
+}
+function numeroValido(v,min,max){ return typeof v==='number' && isFinite(v) && v>=min && v<=max; }
+function inteiroValido(v,min,max){ return Number.isInteger(v) && v>=min && v<=max; }
+function mensagemValida(d){
+  if(!d || typeof d!=='object' || typeof d.type!=='string')return false;
+  const tipos=['hello','ready','start','resync','state','paddle','ping','pong','pausa','revanche','revancheStart','sair','sala-cheia'];
+  if(tipos.indexOf(d.type)<0)return false;
+  if(d.type==='sala-cheia')return true;
+  if(d.protocol!==PROTOCOLO)return false;
+  if(d.type==='hello'){
+    if(typeof d.name!=='string' || d.name.length>32)return false;
+    if(d.pts!==undefined && [5,7,11].indexOf(d.pts)<0)return false;
+    if(d.epoch!==undefined && !inteiroValido(d.epoch,1,100000))return false;
+    return true;
+  }
+  if(d.type==='ping'||d.type==='pong')return numeroValido(d.id,0,1e12);
+  if(!inteiroValido(d.epoch,1,100000))return false;
+  if(d.type==='state'){
+    return inteiroValido(d.seq,0,1e9) && numeroValido(d.bx,-0.2,1.2) && numeroValido(d.by,-0.2,1.2)
+      && numeroValido(d.vx,-3,3) && numeroValido(d.vy,-3,3)
+      && numeroValido(d.py,0,1) && numeroValido(d.pvy||0,-3,3)
+      && inteiroValido(d.hs,0,99) && inteiroValido(d.gs,0,99)
+      && [5,7,11].indexOf(d.pts)>=0 && typeof d.active==='boolean';
+  }
+  if(d.type==='paddle')return inteiroValido(d.seq,0,1e9) && numeroValido(d.y,0,1) && numeroValido(d.vy||0,-3,3);
+  if(d.type==='pausa')return typeof d.paused==='boolean';
+  if(d.type==='start'||d.type==='resync'){
+    if([5,7,11].indexOf(d.pts)<0)return false;
+    if(d.type==='resync')return inteiroValido(d.hs,0,99) && inteiroValido(d.gs,0,99)
+      && numeroValido(d.bx,-0.2,1.2) && numeroValido(d.by,-0.2,1.2);
+    return true;
+  }
+  return true;
+}
 function destroyNet(){
   const geracao=(net.geracao||0)+1;
+  const meuNome=net.meuNome;
+  if(net.timerReconexao)clearTimeout(net.timerReconexao);
+  if(net.timerJoin)clearTimeout(net.timerJoin);
   try{if(net.conn)net.conn.close();if(net.peer)net.peer.destroy();}catch(e){}
-  net={peer:null,conn:null,code:null,role:null,connected:false,guestY:0.5,buffer:[],geracao,revancheEu:false,revancheOutro:false,meuNome:net.meuNome,nomeOponente:'OPONENTE'};
+  liberarTelaAcesa();
+  net=novoNet(geracao,meuNome);
+  partidaEpoca=1;
   document.getElementById('createRoomBtn').disabled=false;
   document.getElementById('confirmJoinBtn').disabled=false;
 }
+function mostrarOnline(){
+  document.getElementById('meuNome').textContent=net.meuNome;
+  document.getElementById('nomeOponente').textContent=net.nomeOponente;
+  document.getElementById('nomesOnline').style.display='flex';
+  document.getElementById('pontosOnline').textContent=String(pointsToWin);
+}
+function comecarOnline(role, dados){
+  gameMode='online-'+role;
+  net.emPartida=true; net.pausadoConexao=false; net.tentativasReconexao=0;
+  net.revancheEu=false; net.revancheOutro=false; net.finaisEnviados=0;
+  const btn=document.getElementById('rematchBtn'); btn.disabled=false; btn.textContent='REVANCHE';
+  mostrar(null); mostrarOnline();
+  menu.style.display='none'; scoreboard.style.display='block'; gameContainer.style.display='block';
+  pauseBtn.style.display='none'; pauseOverlay.style.display='none';
+  if(dados && dados.resync){
+    fimMostrado=false; saqueRestante=dados.saqueRestante||0; bolaVisivel=dados.visible!==false;
+    playerScore=dados.gs; opponentScore=dados.hs;
+    ballX=(1-dados.bx-ballSizeCache/gameWidth)*gameWidth; ballY=dados.by*gameHeight;
+    ballSpeedX=-(dados.vx||0)*gameWidth; ballSpeedY=(dados.vy||0)*gameHeight;
+    ballActive=!!dados.active; isPaused=false;
+    opponentY=dados.py*gameHeight-paddleHeightCache/2;
+    pontoSeq=dados.pontoSeq||pontoSeq;
+    updateScore(); sincronizarDesenho(); atualizarControlesToque(); iniciarLoop();
+    if(fimMostrado){ /* tela de fim restaurada */ }
+  }else{
+    lastPointWinner=null;
+    resetGame();
+    pauseBtn.style.display='none';
+  }
+  manterTelaAcesa();
+}
+function estadoAtual(tipo){
+  return {type:tipo,pts:pointsToWin,name:net.meuNome,
+    bx:ballX/gameWidth,by:ballY/gameHeight,vx:ballSpeedX/gameWidth,vy:ballSpeedY/gameHeight,
+    py:(playerY+paddleHeightCache/2)/gameHeight,pvy:net.hostVelY,
+    hs:playerScore,gs:opponentScore,active:ballActive,visible:bolaVisivel,
+    pontoSeq,saqueRestante};
+}
+function iniciarRevancheHost(){
+  partidaEpoca++;
+  net.revancheEu=false; net.revancheOutro=false; net.finaisEnviados=0;
+  enviar({type:'revancheStart'});
+  comecarRevancheOnline();
+}
+function agendarReconexaoGuest(){
+  if(net.role!=='guest' || !net.emPartida || net.timerReconexao || net.connected)return;
+  if(net.tentativasReconexao>=30){
+    mostrarToast('NÃO FOI POSSÍVEL RECONECTAR.');
+    backToMenu(); return;
+  }
+  net.timerReconexao=setTimeout(()=>{
+    net.timerReconexao=null;
+    if(net.role!=='guest' || !net.emPartida || net.connected)return;
+    net.tentativasReconexao++;
+    try{ if(net.peer && !net.peer.destroyed)net.peer.destroy(); }catch(e){}
+    const geracao=net.geracao, code=net.code;
+    const peer=new Peer({debug:0}); net.peer=peer; net.conn=null;
+    peer.on('open',()=>{
+      if(net.geracao!==geracao || net.peer!==peer || net.connected || net.conn)return;
+      const conn=peer.connect('RAKET-'+code,{reliable:true,serialization:'json'});
+      ligarConn(conn,'guest');
+    });
+    peer.on('disconnected',()=>{try{if(!peer.destroyed)peer.reconnect();}catch(e){}});
+    peer.on('error',()=>{ agendarReconexaoGuest(); });
+    agendarReconexaoGuest();
+  },2000);
+}
 function ligarConn(conn,role){
-  net.conn=conn;net.role=role;
+  net.conn=conn; net.role=role; net.conectando=true;
+  net.seq=0; net.ultimoSeq=0; net.ultimoSinal=performance.now(); net.pausadoConexao=false;
   conn.on('open',()=>{
-    net.connected=true;
+    if(net.conn!==conn)return;
+    net.connected=true; net.conectando=false; net.ultimoSinal=performance.now();
     net.meuNome=(document.getElementById('playerNameInput').value||'JOGADOR 1').trim().toUpperCase().slice(0,16)||'JOGADOR 1';
-    document.getElementById('meuNome').textContent=net.meuNome;
-    document.getElementById('nomeOponente').textContent=net.nomeOponente;
-    document.getElementById('nomesOnline').style.display='flex';
-    document.getElementById('pontosOnline').textContent=String(pointsToWin);
-    try{conn.send({type:'hello',name:net.meuNome});}catch(e){}
-    mostrar(null);
-    gameMode='online-'+role;
-    startGame();
-    document.getElementById('touchControls').style.display=controleArrastar?'none':'flex';
+    if(role==='host'){
+      enviar({type:'hello',name:net.meuNome,pts:pointsToWin,reconnect:!!net.emPartida});
+    }else{
+      enviar({type:'hello',name:net.meuNome,reconnect:!!net.emPartida});
+    }
   });
   conn.on('data',d=>{
-    if(d.type==='hello'&&d.name){net.nomeOponente=String(d.name).slice(0,16);document.getElementById('nomeOponente').textContent=net.nomeOponente;}
-    if(d.type==='pausaMin'){net.pausadoMin=true;mostrarToast('OPONENTE MINIMIZOU. PARTIDA PAUSADA.');return;}
-    if(d.type==='voltaMin'){net.pausadoMin=false;mostrarToast('OPONENTE VOLTOU.');return;}
-    if(d.type==='sair'){mostrarToast('OPONENTE SAIU DA PARTIDA.');backToMenu();return;}
-    if(d.type==='revanche'){
-      net.revancheOutro=true;
-      if(net.revancheEu){comecarRevancheOnline();}
-      else mostrarToast('OPONENTE PEDIU REVANCHE.');
-      return;
+    if(net.conn!==conn)return;
+    if(d && d.type==='hello' && d.protocol!==PROTOCOLO){
+      mostrarToast('ATUALIZE O RAKET PARA JOGAR ONLINE.');
+      destroyNet(); mostrar('onlineMenu'); return;
     }
-    if(d.type==='revancheStart'){comecarRevancheOnline();return;}
-    if(role==='host'&&d.type==='paddle'){net.guestY=d.y;net.guestVy=d.vy||0;}
-    if(role==='guest'&&d.type==='state'){
-      net.buffer.push({t:performance.now(),bx:1-d.bx-ballSizeCache/gameWidth,by:d.by,vx:-(d.vx||0),vy:d.vy||0,py:d.py});
-      while(net.buffer.length>30)net.buffer.shift();
-      playerScore=d.gs;opponentScore=d.hs;if(d.pts){pointsToWin=d.pts;document.getElementById('pontosOnline').textContent=String(pointsToWin);}updateScore();
-      ball.style.display=d.active?'block':'none';
+    if(!mensagemValida(d))return;
+    net.ultimoSinal=performance.now();
+    if(net.pausadoConexao && d.type!=='ping'){ net.pausadoConexao=false; }
+    switch(d.type){
+      case 'sala-cheia': {
+        net.salaCheia=true;
+        const st=document.getElementById('joinStatus');
+        destroyNet(); mostrar('joinMenu'); st.textContent='SALA CHEIA';
+        return;
+      }
+      case 'ping': enviar({type:'pong',id:d.id}); return;
+      case 'pong': {
+        const rtt=Math.max(0,performance.now()-d.id);
+        net.rttMs=net.rttMs?net.rttMs*0.7+rtt*0.3:rtt;
+        net.atrasoEstimado=Math.min(0.25,net.rttMs/2000);
+        return;
+      }
+      case 'hello': {
+        net.nomeOponente=String(d.name||'OPONENTE').slice(0,16)||'OPONENTE';
+        if(role==='guest'){
+          if(d.pts)pointsToWin=d.pts;
+          if(d.epoch)partidaEpoca=d.epoch;
+          mostrarOnline();
+          enviar({type:'ready',visible:!document.hidden});
+        }else{
+          if(net.emPartida || d.reconnect){
+            net.aguardandoReconexao=false;
+            enviar(estadoAtual('resync'));
+            mostrarToast('OPONENTE RECONECTOU.');
+          }else if(net.prontoOutro && !document.hidden && !net.pausaEu){
+            enviar({type:'start',pts:pointsToWin,name:net.meuNome});
+            comecarOnline('host');
+          }
+        }
+        return;
+      }
+      case 'ready': {
+        if(role!=='host')return;
+        net.prontoOutro=true;
+        if(!net.emPartida && !document.hidden && !net.pausaEu){
+          enviar({type:'start',pts:pointsToWin,name:net.meuNome});
+          comecarOnline('host');
+        }
+        return;
+      }
+      case 'start': {
+        if(role!=='guest')return;
+        partidaEpoca=d.epoch; pointsToWin=d.pts;
+        if(d.name)net.nomeOponente=String(d.name).slice(0,16);
+        comecarOnline('guest');
+        return;
+      }
+      case 'resync': {
+        if(role!=='guest')return;
+        partidaEpoca=d.epoch; pointsToWin=d.pts;
+        if(d.name)net.nomeOponente=String(d.name).slice(0,16);
+        comecarOnline('guest',Object.assign({resync:true},d));
+        mostrarToast('RECONECTADO.');
+        return;
+      }
+      case 'pausa': {
+        const antes=net.pausaOutro;
+        net.pausaOutro=!!d.paused;
+        playerUp=false; playerDown=false;
+        if(net.emPartida && !fimMostrado && antes!==net.pausaOutro)
+          mostrarToast(net.pausaOutro?'OPONENTE MINIMIZOU. PARTIDA PAUSADA.':'OPONENTE VOLTOU.');
+        sincronizarDesenho();
+        return;
+      }
+      case 'sair': {
+        mostrarToast('OPONENTE SAIU DA PARTIDA.');
+        net.emPartida=false;
+        backToMenu();
+        return;
+      }
+      case 'revanche': {
+        if(d.epoch!==partidaEpoca || !fimMostrado)return;
+        net.revancheOutro=true;
+        if(role==='host' && net.revancheEu)iniciarRevancheHost();
+        else mostrarToast('OPONENTE PEDIU REVANCHE.');
+        return;
+      }
+      case 'revancheStart': {
+        if(role!=='guest' || d.epoch<=partidaEpoca)return;
+        partidaEpoca=d.epoch;
+        comecarRevancheOnline();
+        return;
+      }
+      case 'paddle': {
+        if(role!=='host' || d.epoch!==partidaEpoca || d.seq<=net.ultimoSeq)return;
+        net.ultimoSeq=d.seq; net.guestY=d.y;
+        net.guestVy=Math.max(-3,Math.min(3,d.vy||0));
+        return;
+      }
+      case 'state': {
+        if(role!=='guest' || d.epoch!==partidaEpoca || d.seq<=net.ultimoSeq)return;
+        net.ultimoSeq=d.seq;
+        pointsToWin=d.pts;
+        document.getElementById('pontosOnline').textContent=String(pointsToWin);
+        if(d.pontoSeq!==undefined && d.pontoSeq!==pontoSeq){
+          pontoSeq=d.pontoSeq;
+          playerY=gameHeight/2-paddleHeightCache/2; playerAntY=playerY;
+        }
+        net.buffer.push({t:performance.now(),bx:1-d.bx-ballSizeCache/gameWidth,by:d.by,
+          vx:-(d.vx||0),vy:d.vy||0,py:d.py,pvy:d.pvy||0,active:!!d.active});
+        while(net.buffer.length>30)net.buffer.shift();
+        bolaVisivel=d.visible!==false;
+        ballActive=!!d.active;
+        if(d.evento && d.evento.seq>net.ultimoEventoVisto){
+          net.ultimoEventoVisto=d.evento.seq;
+          if(d.evento.tipo==='parede')blip(226,0.016);
+          else if(d.evento.tipo==='rebatida-host')blip(459,0.016);
+          else if(d.evento.tipo==='rebatida-guest'){blip(459,0.016);buzz(12);}
+          else if(d.evento.tipo==='ponto-host'){blip(490,0.25);buzz(60);}
+          else if(d.evento.tipo==='ponto-guest'){blip(490,0.25);buzz([30,40,30]);}
+        }
+        playerScore=d.gs; opponentScore=d.hs; updateScore();
+        return;
+      }
     }
   });
   conn.on('close',()=>{
-    const estavaJogando=net.connected;
-    net.connected=false;
-    if(estavaJogando&&gameMode&&gameMode.indexOf('online')===0){
-      mostrarToast('OPONENTE DESCONECTOU.');
-      backToMenu();
+    if(net.conn!==conn)return;
+    net.connected=false; net.conectando=false; net.conn=null;
+    if(net.emPartida && gameMode && gameMode.indexOf('online')===0){
+      net.pausadoConexao=true; playerUp=false; playerDown=false;
+      mostrarToast('CONEXÃO PERDIDA. RECONECTANDO...');
+      if(role==='guest')agendarReconexaoGuest();
+      else net.aguardandoReconexao=true;
+      return;
     }
+    if(role==='host'){ net.salaTravada=false; net.prontoOutro=false; }
   });
+  conn.on('error',()=>{});
 }
 document.getElementById('createRoomBtn').addEventListener('click',()=>{
   const st=document.getElementById('onlineStatus');
@@ -1039,11 +1300,11 @@ document.getElementById('createRoomBtn').addEventListener('click',()=>{
     net.code=genCode();net.role='host';
     document.getElementById('hostCode').textContent=net.code;
     hs.textContent='AGUARDANDO JOGADOR...';
-    mostrar('hostMenu');
+    mostrar('hostMenu'); manterTelaAcesa();
     let trocasDeCodigo=0;
     const registrar=()=>{
       if(net.geracao!==geracao)return;
-      const peer=new Peer('RAKET-'+net.code,{debug:1});net.peer=peer;
+      const peer=new Peer('RAKET-'+net.code,{debug:0});net.peer=peer;
       peer.on('open',()=>{
         if(net.geracao!==geracao||net.peer!==peer)return;
         btn.disabled=false;
@@ -1051,7 +1312,11 @@ document.getElementById('createRoomBtn').addEventListener('click',()=>{
       });
       peer.on('connection',conn=>{
         if(net.geracao!==geracao||net.peer!==peer)return;
-        if(net.conn&&net.conn.open){try{conn.close();}catch(e){}return;}
+        if(net.salaTravada || net.conn){
+          conn.on('open',()=>{ try{conn.send({type:'sala-cheia'});}catch(e){} setTimeout(()=>{try{conn.close();}catch(e){}},150); });
+          return;
+        }
+        net.salaTravada=true;
         ligarConn(conn,'host');
       });
       peer.on('disconnected',()=>{
@@ -1061,10 +1326,12 @@ document.getElementById('createRoomBtn').addEventListener('click',()=>{
       peer.on('error',e=>{
         if(net.geracao!==geracao||net.peer!==peer)return;
         const t=e&&e.type;
-        if(t==='unavailable-id'&&trocasDeCodigo<3){
+        if(t==='unavailable-id'&&trocasDeCodigo<3 && !net.emPartida){
           trocasDeCodigo++;
           net.code=genCode();
           document.getElementById('hostCode').textContent=net.code;
+          hs.textContent='CÓDIGO MUDOU. AGUARDANDO JOGADOR...';
+          mostrarToast('O CÓDIGO DA SALA MUDOU.');
           try{peer.destroy();}catch(err2){}
           setTimeout(registrar,600);
           return;
@@ -1112,40 +1379,72 @@ document.getElementById('joinRoomBtn').addEventListener('click',()=>mostrar('joi
 document.getElementById('confirmJoinBtn').addEventListener('click',()=>{
   const code=document.getElementById('joinCode').value.trim().toUpperCase();
   const st=document.getElementById('joinStatus');
-  if(code.length!==6){st.textContent='CÓDIGO DE 6 CARACTERES';return;}
+  if(!/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$/.test(code)){st.textContent='CÓDIGO INVÁLIDO';return;}
   st.textContent='CONECTANDO...';
   const btn=document.getElementById('confirmJoinBtn');btn.disabled=true;
   loadPeerJS(err=>{
     if(err){st.textContent=err.message;btn.disabled=false;return;}
     destroyNet();
     const geracao=net.geracao;
-    const peer=new Peer({debug:1});net.peer=peer;
+    net.code=code; net.role='guest';
+    const peer=new Peer({debug:0});net.peer=peer;
     let tentativas=0;
     const tentar=()=>{
-      if(net.geracao!==geracao||net.peer!==peer)return;
+      if(net.geracao!==geracao||net.peer!==peer||net.connected||net.emPartida||net.salaCheia)return;
+      if(net.conn && !net.conn.closed)return;
       tentativas++;
       const conn=peer.connect('RAKET-'+code,{reliable:true,serialization:'json'});
       ligarConn(conn,'guest');
     };
     peer.on('open',tentar);
-    setTimeout(()=>{if(net.geracao!==geracao)return;btn.disabled=false;if(!net.connected)st.textContent='SALA NÃO ENCONTRADA';},30000);
+    net.timerJoin=setTimeout(()=>{
+      if(net.geracao!==geracao||net.connected||net.emPartida)return;
+      destroyNet(); mostrar('joinMenu');
+      document.getElementById('joinStatus').textContent='SALA NÃO ENCONTRADA';
+    },30000);
     peer.on('disconnected',()=>{try{if(!peer.destroyed)peer.reconnect();}catch(e){}});
     peer.on('error',e=>{
       if(net.geracao!==geracao||net.peer!==peer)return;
-      if(e&&e.type==='peer-unavailable'&&tentativas<15&&!net.connected){
-        st.textContent='CONECTANDO À SALA...';setTimeout(tentar,2000);return;
+      if(e&&e.type==='peer-unavailable'&&tentativas<15&&!net.connected&&!net.emPartida&&!net.salaCheia){
+        st.textContent='CONECTANDO À SALA...';
+        if(net.conn){try{net.conn.close();}catch(err2){} net.conn=null;}
+        setTimeout(tentar,2000);return;
       }
-      st.textContent=peerError(e);btn.disabled=false;
+      if(!net.emPartida){st.textContent=peerError(e);btn.disabled=false;}
     });
+    manterTelaAcesa();
   });
 });
 setInterval(()=>{
-  if(!net.connected||!net.conn)return;
+  const agora=performance.now();
+  if(net.connected && net.conn){
+    if(agora-net.ultimoPing>=1000){ net.ultimoPing=agora; enviar({type:'ping',id:agora}); }
+    if(net.emPartida && agora-net.ultimoSinal>3500 && !net.pausadoConexao){
+      net.pausadoConexao=true; playerUp=false; playerDown=false;
+      mostrarToast('CONEXÃO PERDIDA. RECONECTANDO...');
+      if(net.role==='guest'){ try{net.conn.close();}catch(e){} }
+    }
+  }
+  if(!net.connected||!net.conn||!net.emPartida)return;
+  const parado=fimMostrado||partidaPausadaOnline();
   if(net.role==='host'){
-    net.conn.send({type:'state',bx:ballX/gameWidth,by:ballY/gameHeight,vx:ballSpeedX/gameWidth,vy:ballSpeedY/gameHeight,py:(playerY+paddleHeightCache/2)/gameHeight,hs:playerScore,gs:opponentScore,active:ballActive,pts:pointsToWin});
+    if(fimMostrado && net.finaisEnviados>=5)return;
+    if(parado && agora-net.ultimoEnvioEstado<250)return;
+    net.ultimoEnvioEstado=agora;
+    if(fimMostrado)net.finaisEnviados++;
+    const centro=(playerY+paddleHeightCache/2)/gameHeight;
+    if(net.ultimoHostT)net.hostVelY=Math.max(-3,Math.min(3,(centro-net.ultimoHostY)/Math.max(0.001,(agora-net.ultimoHostT)/1000)));
+    net.ultimoHostY=centro; net.ultimoHostT=agora;
+    net.seq++;
+    enviar(Object.assign(estadoAtual('state'),{seq:net.seq,evento:net.ultimoEvento}));
   }else{
-    const agoraP=performance.now();const vyP=net.ultimoEnvioP?((playerY-net.ultimoYP)/gameHeight)/((agoraP-net.ultimoEnvioP)/1000):0;net.ultimoYP=playerY;net.ultimoEnvioP=agoraP;
-    net.conn.send({type:'paddle',y:(playerY+paddleHeightCache/2)/gameHeight,vy:vyP});
+    if(fimMostrado)return;
+    if(parado && agora-net.ultimoEnvioRaquete<250)return;
+    net.ultimoEnvioRaquete=agora;
+    const vyP=net.ultimoEnvioP?((playerY-net.ultimoYP)/gameHeight)/((agora-net.ultimoEnvioP)/1000):0;
+    net.ultimoYP=playerY;net.ultimoEnvioP=agora;
+    net.seq++;
+    enviar({type:'paddle',seq:net.seq,y:(playerY+paddleHeightCache/2)/gameHeight,vy:Math.max(-3,Math.min(3,vyP))});
   }
 },1000/60);
 </script><script>
@@ -1191,24 +1490,24 @@ document.getElementById('startMatchBtn').addEventListener('click',()=>{
   document.getElementById('touchControls').style.display=controleArrastar?'none':'flex';
 });
 function comecarRevancheOnline(){
-  net.revancheEu=false;net.revancheOutro=false;
-  document.getElementById('rematchBtn').textContent='REVANCHE';
+  net.revancheEu=false;net.revancheOutro=false;net.finaisEnviados=0;net.buffer=[];
+  const btn=document.getElementById('rematchBtn');btn.disabled=false;btn.textContent='REVANCHE';
   document.getElementById('endMenu').style.display='none';
   lastPointWinner=null;
   resetGame();
   pauseBtn.style.display='none';
+  atualizarControlesToque();
+  manterTelaAcesa();
 }
 document.getElementById('rematchBtn').addEventListener('click',()=>{
   if(gameMode&&gameMode.indexOf('online')===0&&net.connected){
+    if(net.revancheEu)return;
     net.revancheEu=true;
-    try{net.conn.send({type:'revanche'});}catch(e){}
-    if(net.revancheOutro){
-      try{net.conn.send({type:'revancheStart'});}catch(e){}
-      comecarRevancheOnline();
-    }else{
-      document.getElementById('rematchBtn').textContent='AGUARDANDO OPONENTE...';
-      mostrarToast('REVANCHE PEDIDA.');
-    }
+    const btn=document.getElementById('rematchBtn');
+    btn.disabled=true; btn.textContent='AGUARDANDO OPONENTE...';
+    enviar({type:'revanche'});
+    if(net.role==='host'&&net.revancheOutro)iniciarRevancheHost();
+    else mostrarToast('REVANCHE PEDIDA.');
     return;
   }
   document.getElementById('endMenu').style.display='none';
@@ -1229,6 +1528,8 @@ function verificarFim(){
     document.getElementById('endScore').textContent=playerScore+' - '+opponentScore;
     document.getElementById('endMenu').style.display='flex';document.getElementById('pauseBtn').style.display='none';
     document.getElementById('touchControls').style.display='none';
+    const rb=document.getElementById('rematchBtn');rb.disabled=false;rb.textContent='REVANCHE';
+    if(typeof liberarTelaAcesa==='function')liberarTelaAcesa();
     if(playerScore>opponentScore){blip(784,0.15);setTimeout(()=>blip(1046,0.2),150);buzz([60,60,140]);}
     else{blip(262,0.25);buzz(180);}
   }
@@ -1255,10 +1556,35 @@ function voltarSistema(){
 document.addEventListener('backbutton',voltarSistema);
 </script><script>
 document.addEventListener('visibilitychange',()=>{
-  if(!gameMode||gameMode.indexOf('online')!==0)return;
-  if(document.hidden){try{if(net.conn)net.conn.send({type:'pausaMin'});}catch(e){}return;}
+  if(document.hidden){
+    try{if(window.__emeryCtx&&__emeryCtx.state==='running')__emeryCtx.suspend();}catch(e){}
+    try{if(typeof AC!=='undefined'&&AC&&AC.state==='running')AC.suspend();}catch(e){}
+    playerUp=false;playerDown=false;
+    if(gameMode==='single'&&!fimMostrado&&!isPaused){
+      isPaused=true;document.getElementById('pauseOverlay').style.display='flex';
+    }
+    if(gameMode&&gameMode.indexOf('online')===0){
+      net.pausaEu=true;
+      enviar({type:'pausa',paused:true});
+    }else if(net.role){
+      net.pausaEu=true;
+    }
+    return;
+  }
+  try{if(window.__emeryCtx&&__emeryCtx.state==='suspended'&&typeof somOn!=='undefined'&&somOn)__emeryCtx.resume();}catch(e){}
+  try{if(typeof AC!=='undefined'&&AC&&AC.state==='suspended'&&typeof somOn!=='undefined'&&somOn)AC.resume();}catch(e){}
   if(net.peer&&net.peer.disconnected&&!net.peer.destroyed){try{net.peer.reconnect();}catch(e){}}
-  try{if(net.conn)net.conn.send({type:'voltaMin'});}catch(e){}
+  if(net.role){
+    net.pausaEu=false;
+    enviar({type:'pausa',paused:false});
+    if(net.role==='host'&&net.prontoOutro&&!net.emPartida&&net.connected){
+      enviar({type:'start',pts:pointsToWin,name:net.meuNome});
+      comecarOnline('host');
+    }
+    if(net.role==='guest'&&net.emPartida&&!net.connected)agendarReconexaoGuest();
+    manterTelaAcesa();
+  }
+  sincronizarDesenho();
 });
 </script>
 <script src="cordova.js"></script>
