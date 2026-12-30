@@ -358,7 +358,7 @@ test('ligar o SOM confirma audivel e abertura respeita SOM desligado', () => {
   const antes = g.audio.oscillators;
   g.elements.soundBtn.click();
   assert.ok(g.audio.oscillators > antes, 'sem confirmacao');
-  assert.ok(/raket_som/.test(html.split('emerySplash')[1].split('</script>')[0]), 'abertura ignora SOM');
+  assert.ok(html.indexOf("localStorage.getItem('raket_som')") < html.indexOf('id="escolhaControle"'), 'abertura ignora SOM');
 });
 
 // ---------- frente 2: multiplayer ----------
@@ -409,6 +409,114 @@ test('previsao usa atraso medido e sequencia', () => {
   assert.ok(/rtt|atrasoEstimado|oneWay/.test(html), 'sem atraso medido');
   assert.ok(/seq/.test(html), 'sem sequencia');
   assert.ok(/ping/.test(html) && /pong/.test(html), 'sem ping pong');
+});
+
+
+// ---------- dois clientes com atraso ----------
+function conectar(host, guest) {
+  const fila = [];
+  const gpeer = guest.peers[guest.peers.length - 1];
+  const connG = gpeer.conns[gpeer.conns.length - 1];
+  const connH = Object.create(Object.getPrototypeOf(connG));
+  Object.assign(connH, { listeners: {}, sent: [], open: false, closed: false });
+  connG.send = d => fila.push({ para: connH, d: JSON.parse(JSON.stringify(d)) });
+  connH.send = d => fila.push({ para: connG, d: JSON.parse(JSON.stringify(d)) });
+  const hpeer = host.peers[host.peers.length - 1];
+  hpeer.emit('connection', connH);
+  connH.abrir(); connG.abrir();
+  const entregar = () => { let n = 0; while (fila.length && n++ < 200) { const m = fila.shift(); m.para.receber(m.d); } };
+  entregar();
+  return { connG, connH, fila, entregar };
+}
+function partidaOnline() {
+  const host = load({ storage: { raket_controle_escolhido: '1' } });
+  host.t.pointsToWin = 5;
+  host.elements.createRoomBtn.click();
+  host.peers[host.peers.length - 1].emit('open', 'host');
+  const guest = load({ storage: { raket_controle_escolhido: '1' } });
+  guest.elements.joinCode.value = 'ABC234';
+  guest.elements.confirmJoinBtn.click();
+  guest.peers[guest.peers.length - 1].emit('open', 'guest');
+  const link = conectar(host, guest);
+  return { host, guest, link };
+}
+test('dois clientes: aperto de mao comeca os dois com pontos do anfitriao', () => {
+  const { host, guest } = partidaOnline();
+  assert.strictEqual(host.t.gameMode, 'online-host');
+  assert.strictEqual(guest.t.gameMode, 'online-guest');
+  assert.strictEqual(guest.t.pointsToWin, 5);
+  assert.strictEqual(guest.elements.pontosOnline.textContent, '5');
+});
+test('revanche dos dois lados com epoca, estado velho ignorado', () => {
+  const { host, guest, link } = partidaOnline();
+  host.t.playerScore = 5; host.t.opponentScore = 3; host.t.updateScore();
+  host.rede(); link.entregar();
+  assert.strictEqual(guest.elements.endMenu.style.display, 'flex', 'convidado sem fim');
+  host.elements.rematchBtn.click(); link.entregar();
+  guest.elements.rematchBtn.click(); link.entregar();
+  assert.strictEqual(host.t.gameMode, 'online-host');
+  assert.strictEqual(guest.elements.endMenu.style.display, 'none', 'convidado preso no fim');
+  assert.strictEqual(guest.t.playerScore, 0);
+  // estado da epoca antiga chegando atrasado nao reabre o fim
+  link.connG.receber({ type: 'state', protocol: 2, epoch: 1, seq: 9999, bx: 0.5, by: 0.5, vx: 0, vy: 0, py: 0.5, pvy: 0, hs: 5, gs: 3, pts: 5, active: false, visible: true });
+  assert.strictEqual(guest.t.playerScore, 0, 'estado velho aplicado');
+  assert.strictEqual(guest.elements.endMenu.style.display, 'none');
+});
+test('sala cheia rejeita o segundo com motivo', () => {
+  const { host } = partidaOnline();
+  const hpeer = host.peers[host.peers.length - 1];
+  const outro = load(); outro.elements.joinCode.value = 'ABC234'; outro.elements.confirmJoinBtn.click();
+  outro.peers[outro.peers.length - 1].emit('open', 'outro');
+  const conn2 = outro.peers[outro.peers.length - 1].conns[0];
+  hpeer.emit('connection', conn2);
+  conn2.abrir();
+  assert.ok(conn2.sent.some(m => m.type === 'sala-cheia'), 'sem sala-cheia: ' + JSON.stringify(conn2.sent));
+});
+test('pausa por jogador congela os dois e retoma', () => {
+  const { host, guest, link } = partidaOnline();
+  host.frames(5);
+  guest.document.hidden = true; guest.doc('visibilitychange'); link.entregar();
+  const x = host.t.ballX;
+  host.frames(120);
+  assert.ok(perto(host.t.ballX, x, 0.01), 'anfitriao andou com convidado minimizado');
+  guest.document.hidden = false; guest.doc('visibilitychange'); link.entregar();
+  host.frames(30);
+  assert.ok(Math.abs(host.t.ballX - x) > 1, 'nao retomou');
+});
+test('mensagens invalidas nao mexem na partida', () => {
+  const { host, link } = partidaOnline();
+  const y = host.t.opponentY;
+  link.connH.receber({ type: 'paddle', protocol: 2, epoch: 1, seq: 50, y: 99, vy: 999 });
+  link.connH.receber({ type: 'revancheStart', protocol: 2, epoch: 99 });
+  link.connH.receber({ type: 'state', protocol: 2, epoch: 1, seq: 51, bx: 0, by: 0, vx: 0, vy: 0, py: 0, hs: 99, gs: 0, pts: 5, active: true });
+  assert.ok(perto(host.t.opponentY, y, 0.01));
+  assert.strictEqual(host.t.playerScore, 0);
+});
+test('previsao compensa atraso medido nos dois lados', () => {
+  const { host, guest } = partidaOnline();
+  guest.t.net.atrasoEstimado = 0.08;
+  guest.t.net.buffer = [{ t: guest.now(), bx: 0.5, by: 0.5, vx: -0.5, vy: 0, py: 0.5, pvy: 0, active: true }];
+  guest.frames(1, 120);
+  assert.ok(guest.t.ballX < 0.5 * guest.t.gameWidth - 10, 'bola sem compensar atraso: ' + guest.t.ballX);
+  host.t.net.atrasoEstimado = 0.08;
+  host.t.net.guestY = 0.5; host.t.net.guestVy = 1.2; host.t.net.guestYProj = undefined;
+  host.t.passoFisica(1 / 60);
+  const centro = (host.t.opponentY + host.t.paddleHeight / 2) / host.t.gameHeight;
+  assert.ok(centro > 0.55, 'raquete do convidado sem projecao: ' + centro);
+});
+test('reconectar volta a mesma partida com o mesmo placar', () => {
+  const { host, guest, link } = partidaOnline();
+  host.t.playerScore = 3; host.t.opponentScore = 2; host.t.updateScore();
+  host.rede(); link.entregar();
+  assert.strictEqual(guest.t.opponentScore, 3);
+  link.connG.close(); link.connH.close();
+  guest.avancar(2100);
+  const peer2 = guest.peers[guest.peers.length - 1];
+  peer2.emit('open', 'guest2');
+  const link2 = conectar(host, guest);
+  assert.strictEqual(guest.t.gameMode, 'online-guest');
+  assert.strictEqual(guest.t.opponentScore, 3, 'placar perdido na reconexao');
+  assert.strictEqual(guest.t.playerScore, 2);
 });
 
 console.log(`\n${passed} passaram, ${failed} falharam`);

@@ -111,63 +111,6 @@
             margin-bottom: 10px;
             display: none;
         }
-        .paddle { 
-            position: absolute; 
-            top: 0;
-            width: 2%; 
-            height: 18%; 
-            background: white; 
-            will-change: transform;
-        }
-        #ball {
-            display: none !important;
-            position: absolute;
-            left: 0;
-            top: 0;
-            will-change: transform;
-            width: 20px;
-            height: 20px;
-            aspect-ratio: 1;
-            flex: none;
-            background: white;
-            border-radius: 50%;
-        }
-        .particle { position:absolute; width:14px; height:14px; background:white; pointer-events:none; transition:opacity 0.15s linear; }
-        #playerPaddle { left: 2%; display:none; }
-        #opponentPaddle { right: 2%; display:none; }
-
-        /* NOVOS CONTROLES DE SETAS */
-        .controls-container {
-    position: absolute;
-    bottom: 3vh;
-    left: 50%; /* Move o container para o meio da tela */
-    transform: translateX(-50%); /* Ajusta o ponto de ancoragem para o centro exato */
-    display: none; 
-    flex-direction: column;
-    gap: 15px;
-    z-index: 100;
-}
-        .control-btn {
-            font-family: Arial, sans-serif;
-            width: 70px;
-            height: 70px;
-            background: rgba(255, 255, 255, 0.1);
-            border: 2px solid white;
-            border-radius: 10px;
-            color: white;
-            font-size: 2rem;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            cursor: pointer;
-            user-select: none;
-            -webkit-user-select: none;
-            touch-action: manipulation;
-        }
-        .control-btn:active {
-            background: white;
-            color: black;
-        }
 
         #pauseBtn {
             position: absolute;
@@ -325,6 +268,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
   var letters=splash.querySelectorAll('.emery-logo span:not(.cursor)');
   var cursor=splash.querySelector('.cursor');
   function click(){
+    try{if(localStorage.getItem('raket_som')==='0')return;}catch(e){}
     try{
       var ctx=window.__emeryCtx||(window.__emeryCtx=new (window.AudioContext||window.webkitAudioContext)());
       if(ctx.state==='suspended')ctx.resume();
@@ -377,7 +321,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <button id="multiPlayer">MULTIPLAYER</button>
         <button id="optionsBtn">OPÇÕES</button>
         <button id="exitBtn">SAIR</button>
-        <p style="font-size:8px;color:#888">v1.2.0</p>
+        <p style="font-size:8px;color:#888">v1.3.0</p>
     </div>
     <div class="menu" id="matchMenu" style="display:none">
         <h1>PARTIDA</h1>
@@ -440,21 +384,18 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <button id="backJoinBtn">VOLTAR</button>
         <p style="font-size:7px;line-height:2;color:#888;max-width:88vw;text-align:center">É NECESSÁRIO ESTAR ONLINE PARA CRIAR OU ENTRAR EM UMA SALA.</p>
     </div>
-    <div id="toast" style="display:none;position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:#fff;color:#000;font-size:9px;padding:12px 16px;z-index:400;white-space:nowrap"></div>
+    <div id="toast" style="pointer-events:none;display:none;position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:#fff;color:#000;font-size:9px;padding:12px 16px;z-index:400;white-space:nowrap"></div>
     <div id="nomesOnline" style="display:none;position:relative;width:90vw;max-width:700px;justify-content:space-between;font-size:8px;margin-bottom:8px"><span id="meuNome">JOGADOR 1</span><span id="pontosOnline" style="position:absolute;left:50%;transform:translateX(-50%)"></span><span id="nomeOponente">OPONENTE</span></div>
     <div class="scoreboard" id="scoreboard">
         <span id="playerScore">0</span> - <span id="opponentScore">0</span>
     </div>
     <div class="game-container" id="gameContainer">
         <canvas id="campoCanvas" style="position:absolute;inset:0;width:100%;height:100%"></canvas>
-        <div id="ball" style="display:none"></div>
-        <div id="playerPaddle" class="paddle"></div>
-        <div id="opponentPaddle" class="paddle"></div>
     </div>
     
     <div id="touchControls" style="display:none;position:absolute;bottom:3vh;left:50%;transform:translateX(-50%);gap:15px;z-index:100">
-        <button id="btnUp" style="width:70px;height:70px;background:rgba(255,255,255,0.1);border:2px solid white;color:white;font-size:2rem;touch-action:none;-webkit-tap-highlight-color:transparent">▲</button>
-        <button id="btnDown" style="width:70px;height:70px;background:rgba(255,255,255,0.1);border:2px solid white;color:white;font-size:2rem;touch-action:none;-webkit-tap-highlight-color:transparent">▼</button>
+        <button id="btnUp" aria-label="Mover raquete para cima" style="width:70px;height:70px;background:rgba(255,255,255,0.1);border:2px solid white;color:white;font-size:2rem;touch-action:none;-webkit-tap-highlight-color:transparent">▲</button>
+        <button id="btnDown" aria-label="Mover raquete para baixo" style="width:70px;height:70px;background:rgba(255,255,255,0.1);border:2px solid white;color:white;font-size:2rem;touch-action:none;-webkit-tap-highlight-color:transparent">▼</button>
     </div>
     <button id="pauseBtn">PAUSAR</button>
     <div id="pauseOverlay" class="pause-overlay">
@@ -468,9 +409,6 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         const menu = document.getElementById("menu");
         const scoreboard = document.getElementById("scoreboard");
         const gameContainer = document.getElementById("gameContainer");
-        const playerPaddle = document.getElementById("playerPaddle");
-        const opponentPaddle = document.getElementById("opponentPaddle");
-        const ball = document.getElementById("ball");
         const campoCanvas = document.getElementById('campoCanvas');
         const campoCtx = campoCanvas.getContext('2d');
         // Novos controles
@@ -880,7 +818,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 let AC=null;function blip(f,d=0.07){try{AC=AC||new(window.AudioContext||window.webkitAudioContext)();const o=AC.createOscillator(),g=AC.createGain();o.type='square';o.frequency.value=f;g.gain.setValueAtTime(0.12,AC.currentTime);g.gain.exponentialRampToValueAtTime(0.001,AC.currentTime+d);o.connect(g).connect(AC.destination);o.start();o.stop(AC.currentTime+d);}catch(e){}}
 function buzz(ms){try{if(navigator.vibrate)navigator.vibrate(ms);}catch(e){}}
 document.querySelectorAll('button').forEach(b=>{if(b.id!=='btnUp'&&b.id!=='btnDown'&&b.id!=='soundBtn')b.addEventListener('click',()=>blip(459,0.03));});
-document.addEventListener('pointerdown',()=>{try{if(AC&&AC.state==='suspended')AC.resume();}catch(e){}});
+document.addEventListener('pointerdown',()=>{try{if(AC&&AC.state==='suspended'&&(typeof somOn==='undefined'||somOn))AC.resume();}catch(e){}});
 </script><script>
 (function(){
   let arrastando=false,ultimoY=null,ponteiro=null;
@@ -922,6 +860,8 @@ function atualizarOpcoes(){
   document.getElementById('soundBtn').textContent='SOM: '+(somOn?'LIGADO':'DESLIGADO');
   document.getElementById('vibrateBtn').textContent='VIBRAÇÃO: '+(vibOn?'LIGADA':'DESLIGADA');
   document.getElementById('controlBtn').textContent='CONTROLE: '+(controleArrastar?'ARRASTAR':'TOQUES');
+  document.getElementById('soundBtn').setAttribute('aria-pressed',String(somOn));
+  document.getElementById('vibrateBtn').setAttribute('aria-pressed',String(vibOn));
 }
 atualizarOpcoes();
 document.getElementById('optionsBtn').addEventListener('click',()=>{
@@ -940,7 +880,7 @@ document.getElementById('backOptionsBtn').addEventListener('click',()=>{
   document.getElementById('optionsMenu').style.display='none';
   document.getElementById('menu').style.display='flex';
 });
-document.getElementById('soundBtn').addEventListener('click',()=>{somOn=!somOn;try{localStorage.setItem('raket_som',somOn?'1':'0');}catch(e){}atualizarOpcoes();});
+document.getElementById('soundBtn').addEventListener('click',()=>{somOn=!somOn;try{localStorage.setItem('raket_som',somOn?'1':'0');}catch(e){}atualizarOpcoes();if(somOn)blip(459,0.03);});
 document.getElementById('vibrateBtn').addEventListener('click',()=>{vibOn=!vibOn;try{localStorage.setItem('raket_vibracao',vibOn?'1':'0');}catch(e){}atualizarOpcoes();if(vibOn)buzz(30);});
 document.getElementById('controlBtn').addEventListener('click',()=>{controleArrastar=!controleArrastar;try{localStorage.setItem('raket_controle',controleArrastar?'arrastar':'toques');localStorage.setItem('raket_controle_escolhido','1');}catch(e){}atualizarOpcoes();});
 document.getElementById('exitBtn').addEventListener('click',()=>{
@@ -1479,15 +1419,15 @@ document.addEventListener('click',e=>{
   if(b&&b.id!=='btnUp'&&b.id!=='btnDown')b.blur();
 });
 let cpuDiff=2,pointsToWin=7;
-try{cpuDiff=Number(localStorage.getItem('raket_dificuldade'))||2;pointsToWin=Number(localStorage.getItem('raket_pontos'))||7;}catch(e){}
+try{const d=Number(localStorage.getItem('raket_dificuldade'));cpuDiff=[1,2,3].includes(d)?d:2;const pts=Number(localStorage.getItem('raket_pontos'));pointsToWin=[5,7,11].includes(pts)?pts:7;}catch(e){}
 function marcarSelecao(){
   document.querySelectorAll('.diffBtn').forEach(b=>{
     const sel=Number(b.dataset.diff)===cpuDiff;
-    b.style.background=sel?'#fff':'none';b.style.color=sel?'#000':'#fff';
+    b.style.background=sel?'#fff':'none';b.style.color=sel?'#000':'#fff';b.setAttribute('aria-pressed',String(sel));
   });
   document.querySelectorAll('.pointsBtn').forEach(b=>{
     const sel=Number(b.dataset.points)===pointsToWin;
-    b.style.background=sel?'#fff':'none';b.style.color=sel?'#000':'#fff';
+    b.style.background=sel?'#fff':'none';b.style.color=sel?'#000':'#fff';b.setAttribute('aria-pressed',String(sel));
   });
 }
 marcarSelecao();
