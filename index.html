@@ -1005,6 +1005,7 @@ function mensagemValida(d){
   }
   if(d.type==='paddle')return inteiroValido(d.seq,0,1e9) && numeroValido(d.y,0,1) && numeroValido(d.vy||0,-3,3);
   if(d.type==='pausa')return typeof d.paused==='boolean';
+  if(d.type==='ready')return d.visible===undefined||typeof d.visible==='boolean';
   if(d.type==='start'||d.type==='resync'){
     if([5,7,11].indexOf(d.pts)<0)return false;
     if(d.type==='resync')return inteiroValido(d.hs,0,99) && inteiroValido(d.gs,0,99)
@@ -1149,8 +1150,8 @@ function ligarConn(conn,role){
       }
       case 'ready': {
         if(role!=='host')return;
-        net.prontoOutro=true;
-        if(!net.emPartida && !document.hidden && !net.pausaEu){
+        net.prontoOutro=d.visible!==false;
+        if(net.prontoOutro && !net.emPartida && !document.hidden && !net.pausaEu){
           enviar({type:'start',pts:pointsToWin,name:net.meuNome});
           comecarOnline('host');
         }
@@ -1177,6 +1178,11 @@ function ligarConn(conn,role){
         playerUp=false; playerDown=false;
         if(net.emPartida && !fimMostrado && antes!==net.pausaOutro)
           mostrarToast(net.pausaOutro?'OPONENTE MINIMIZOU. PARTIDA PAUSADA.':'OPONENTE VOLTOU.');
+        if(role==='host' && !net.pausaOutro && !net.emPartida && !document.hidden && !net.pausaEu){
+          net.prontoOutro=true;
+          enviar({type:'start',pts:pointsToWin,name:net.meuNome});
+          comecarOnline('host');
+        }
         sincronizarDesenho();
         return;
       }

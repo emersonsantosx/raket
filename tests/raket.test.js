@@ -519,5 +519,22 @@ test('reconectar volta a mesma partida com o mesmo placar', () => {
   assert.strictEqual(guest.t.playerScore, 2);
 });
 
+
+test('convidado minimizado nao comeca a partida ate voltar', () => {
+  const host = load({ storage: { raket_controle_escolhido: '1' } });
+  host.elements.createRoomBtn.click();
+  host.peers[host.peers.length - 1].emit('open', 'host');
+  const guest = load({ storage: { raket_controle_escolhido: '1' } });
+  guest.document.hidden = true;
+  guest.elements.joinCode.value = 'ABC234';
+  guest.elements.confirmJoinBtn.click();
+  guest.peers[guest.peers.length - 1].emit('open', 'guest');
+  const link = conectar(host, guest);
+  assert.notStrictEqual(host.t.gameMode, 'online-host', 'comecou com convidado fora');
+  guest.document.hidden = false; guest.doc('visibilitychange'); link.entregar();
+  assert.strictEqual(host.t.gameMode, 'online-host');
+  assert.strictEqual(guest.t.gameMode, 'online-guest');
+});
+
 console.log(`\n${passed} passaram, ${failed} falharam`);
 process.exit(failed ? 1 : 0);
