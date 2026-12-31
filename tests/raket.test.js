@@ -536,5 +536,56 @@ test('convidado minimizado nao comeca a partida ate voltar', () => {
   assert.strictEqual(guest.t.gameMode, 'online-guest');
 });
 
+// ---------- dificuldade da CPU ----------
+test('CPU defende por dificuldade tambem com a bola rapida', () => {
+  const velocidades = [210, 420, 660];
+  const taxas = [];
+  const randomOriginal = Math.random;
+  try {
+    for (let dif = 1; dif <= 3; dif++) {
+      taxas.push([]);
+      for (const velocidade of velocidades) {
+        let semente = 123456789;
+        Math.random = () => { semente = (semente * 1664525 + 1013904223) >>> 0; return semente / 4294967296; };
+        const g = load({ storage: { raket_dificuldade: String(dif), raket_controle_escolhido: '1' } });
+        g.t.gameMode = 'single'; g.t.startGame();
+        let defesas = 0;
+        const tiros = 300;
+        for (let i = 0; i < tiros; i++) {
+          const centroJogador = 70 + Math.random() * (g.t.gameHeight - 140);
+          const u = Math.random();
+          const deslocamento = (Math.random() * 2 - 1) * (u < 0.25 ? 1 : u < 0.7 ? 0.75 : 0.45);
+          const centroCpu = g.t.paddleHeight / 2 + Math.random() * (g.t.gameHeight - g.t.paddleHeight);
+          g.t.resetBall();
+          g.t.opponentY = centroCpu - g.t.paddleHeight / 2;
+          g.t.ballX = g.t.gameWidth * 0.02 + g.t.paddleWidth;
+          g.t.ballY = Math.max(0, Math.min(g.t.gameHeight - g.t.ballSize,
+            centroJogador + deslocamento * g.t.paddleHeight / 2 - g.t.ballSize / 2));
+          const angulo = deslocamento * Math.PI / 3;
+          g.t.ballSpeedX = velocidade * Math.cos(angulo);
+          g.t.ballSpeedY = velocidade * Math.sin(angulo);
+          g.t.ballActive = true;
+          g.t.cpuRelogio = 0.05;
+          const pontosAntes = g.t.playerScore;
+          for (let passo = 0; passo < 240 && g.t.ballSpeedX > 0 && g.t.playerScore === pontosAntes; passo++) {
+            g.t.passoFisica(1 / 60);
+          }
+          if (g.t.ballSpeedX < 0) defesas++;
+          g.t.playerScore = 0; g.t.opponentScore = 0;
+        }
+        taxas[dif - 1].push(defesas / tiros);
+      }
+    }
+  } finally { Math.random = randomOriginal; }
+  const pct = taxas.map(linha => linha.map(v => Math.round(v * 100)).join('/')).join(' ');
+  console.log('   defesa da CPU a 210/420/660 px/s (facil medio dificil):', pct);
+  // facil facil, medio no meio, dificil dificil mesmo no teto de velocidade
+  assert.ok(taxas[0][2] < 0.40, 'facil defende demais no teto: ' + pct);
+  assert.ok(taxas[1][2] > taxas[0][2] + 0.08 && taxas[1][2] < 0.62, 'medio fora do meio no teto: ' + pct);
+  assert.ok(taxas[2][2] > 0.68 && taxas[2][2] < 0.92, 'dificil nao e dificil no teto: ' + pct);
+  assert.ok(taxas[2][1] > taxas[1][1] + 0.12 && taxas[1][1] > taxas[0][1] + 0.12, 'sem separacao a 420: ' + pct);
+  assert.ok(taxas[0][0] < 0.85 && taxas[2][0] > 0.90, 'saque desbalanceado: ' + pct);
+});
+
 console.log(`\n${passed} passaram, ${failed} falharam`);
 process.exit(failed ? 1 : 0);
