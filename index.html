@@ -431,6 +431,19 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         let bolaVisivel = true, fimMostrado = false;
         let saqueRestante = 0, partidaEpoca = 1, pontoSeq = 0;
         let cpuVel = 0, cpuErro = 0, cpuAlvo = 0, cpuRelogio = 0;
+        // Dificuldade da CPU: a velocidade maxima acompanha a da bola
+        // (velBase + velBola * velocidade da bola), senao no teto de
+        // 660 px/s as tres dificuldades se igualam e o dificil fica facil.
+        // Reacao, erro, ganho e suavizacao separam os niveis sem prever
+        // destino nem parede: a CPU so persegue onde a bola esta.
+        const CPU_NIVEIS = [
+            { velBase: 145, velBola: 0.10, reacao: 0.33, erro: 52, atraso: 0.16, ganho: 4.2, suaviza: 6.5, deriva: 0.06 },
+            { velBase: 215, velBola: 0.28, reacao: 0.18, erro: 29, atraso: 0.09, ganho: 7, suaviza: 9.5, deriva: 0.16 },
+            { velBase: 300, velBola: 0.49, reacao: 0.10, erro: 18, atraso: 0.05, ganho: 10, suaviza: 13, deriva: 0.26 }
+        ];
+        function nivelCpu() {
+            return CPU_NIVEIS[(typeof cpuDiff !== 'undefined' ? cpuDiff : 2) - 1];
+        }
         let ballSpeedX = 0, ballSpeedY = 0;
         let playerScore = 0, opponentScore = 0;
         let gameWidth, gameHeight, paddleHeightCache=100, paddleWidthCache=8, ballSizeCache=20;
@@ -485,7 +498,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
             ballSpeedY = (Math.random() < 0.5 ? -1 : 1) * initialSpeed * 0.6;
             hitCount = 0;
             cpuVel = 0; cpuRelogio = 0; cpuAlvo = gameHeight / 2;
-            cpuErro = (Math.random() * 2 - 1) * [46,30,16][(typeof cpuDiff!=='undefined'?cpuDiff:2)-1];
+            cpuErro = (Math.random() * 2 - 1) * nivelCpu().erro;
             bolaVisivel = true; saqueRestante = 0;
             ballActive = true;
             sincronizarDesenho();
@@ -634,22 +647,23 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
                 net.guestYProj += Math.max(-passoMax, Math.min(passoMax, alvo - net.guestYProj));
                 opponentY = net.guestYProj * gameHeight - paddleHeight / 2;
             } else if (gameMode === "single") {
-                const dif = (typeof cpuDiff!=='undefined'?cpuDiff:2)-1;
-                const opponentSpeed = [156,240,336][dif]; // px por segundo
+                const nivel = nivelCpu();
+                const velocidadeBola = Math.hypot(ballSpeedX, ballSpeedY);
+                const opponentSpeed = nivel.velBase + nivel.velBola * velocidadeBola; // px por segundo
                 const opponentCenter = opponentY + paddleHeight / 2;
                 // reage como gente: olha a bola de tempos em tempos, sem prever o futuro
                 cpuRelogio -= dt;
                 if (cpuRelogio <= 0) {
-                    cpuRelogio = [0.30,0.22,0.14][dif];
+                    cpuRelogio = nivel.reacao;
                     if (ballActive && ballSpeedX > 0) {
                         cpuAlvo = ballY + ballSizeCache / 2 + cpuErro;
                     } else {
                         // sem voltar pro meio: fica onde esta, so acompanha de leve o lado da bola
-                        cpuAlvo = opponentCenter + ((ballY + ballSizeCache / 2) - opponentCenter) * [0.08,0.14,0.20][dif];
+                        cpuAlvo = opponentCenter + ((ballY + ballSizeCache / 2) - opponentCenter) * nivel.deriva;
                     }
                 }
-                const desejada = Math.max(-opponentSpeed, Math.min(opponentSpeed, (cpuAlvo - opponentCenter) * 5));
-                cpuVel += (desejada - cpuVel) * Math.min(1, dt * 8);
+                const desejada = Math.max(-opponentSpeed, Math.min(opponentSpeed, (cpuAlvo - opponentCenter) * nivel.ganho));
+                cpuVel += (desejada - cpuVel) * Math.min(1, dt * nivel.suaviza);
                 opponentY += cpuVel * dt;
                 if (opponentY < 0) { opponentY = 0; cpuVel = 0; }
                 if (opponentY > gameHeight - paddleHeight) { opponentY = gameHeight - paddleHeight; cpuVel = 0; }
@@ -736,7 +750,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
         function calculateBounce(paddleY, paddleHeight, direction, contatoY) {
             hitCount++;
-            cpuErro = (Math.random() * 2 - 1) * [46,30,16][(typeof cpuDiff!=='undefined'?cpuDiff:2)-1];
+            cpuErro = (Math.random() * 2 - 1) * nivelCpu().erro;
             const ballCenter = contatoY !== undefined ? contatoY : ballY + ballSizeCache / 2;
             const paddleCenter = paddleY + paddleHeight / 2;
             const relativeIntersectY = ballCenter - paddleCenter;
@@ -749,8 +763,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
             ballSpeedX = direction * speed * Math.cos(bounceAngle);
             ballSpeedY = speed * Math.sin(bounceAngle);
             if (direction > 0) {
-                const dif = (typeof cpuDiff!=='undefined'?cpuDiff:2)-1;
-                cpuRelogio = Math.max(cpuRelogio, [0.12,0.09,0.06][dif]);
+                cpuRelogio = Math.max(cpuRelogio, nivelCpu().atraso);
             }
         }
 
